@@ -1,0 +1,2 @@
+# Benchmark result files (JSON/CSV) are stored here.
+# They ARE committed to git because they are small and document the benchmark findings.

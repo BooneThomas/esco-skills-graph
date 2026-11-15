@@ -1,0 +1,80 @@
+# Glossary
+
+> Every technical concept used in this project, explained in 2–4 sentences with an example. Terms are added as they first appear in the project.
+
+---
+
+## Graph database
+A database that stores data as **nodes** (things) and **relationships** (connections between things), instead of rows and columns. Graph databases excel at traversal queries: "find everything connected to X within N steps." Example: Neo4j stores "Software developer" (Occupation node) connected to "Python programming" (Skill node) via a `REQUIRES_SKILL` relationship.
+
+## Node
+The fundamental unit in a graph database — represents a thing or entity. Nodes have **labels** (their type) and **properties** (their attributes). Example: `(:Skill {uri: "http://...", preferredLabel: "Python programming"})`.
+
+## Relationship
+A directed, typed connection between two nodes in a graph database. Like nodes, relationships can have properties. Example: `(:Occupation)-[:REQUIRES_SKILL {relationType: "essential"}]->(:Skill)`. In Neo4j, relationships always have a direction, but queries can match them in either direction.
+
+## Label
+A tag on a node that indicates its type or category. A node can have multiple labels. Example: `Skill`, `Occupation`, `ISCOGroup`. Labels enable fast filtering: `MATCH (s:Skill)` only scans Skill nodes, not all nodes.
+
+## Property
+A key-value pair stored on a node or relationship. Example: `{preferredLabel: "Python programming", reuseLevel: "cross-sector"}`. Properties are like columns in a relational table, but each node can have different properties.
+
+## Cypher
+The declarative query language for Neo4j (similar to SQL for relational databases). Cypher uses ASCII art patterns to describe graph shapes: `(a)-[:REL]->(b)` means "find node a connected to node b via a REL relationship." Example: `MATCH (o:Occupation)-[:REQUIRES_SKILL]->(s:Skill) RETURN s.preferredLabel`.
+
+## Traversal
+Following relationships from one node to other nodes, potentially across multiple hops. Example: a 2-hop traversal from "Python programming" via `RELATED_TO` edges finds skills that are related to Python's related skills. This is what graph databases do natively and what SQL must simulate with recursive queries.
+
+## Index
+A data structure that speeds up lookups. Without an index, the database scans every node/row. With an index on `Skill.uri`, finding a skill by URI is instant regardless of how many skills exist. Neo4j creates an index automatically when you create a uniqueness constraint.
+
+## Constraint
+A rule that the database enforces. A uniqueness constraint ensures that no two nodes with the same label can have the same value for a property. Example: `REQUIRE (s:Skill) s.uri IS UNIQUE` — no two Skill nodes can have the same URI. Creating a constraint also creates an index.
+
+## ESCO
+**European Skills, Competences, Qualifications and Occupations** — an open classification system published by the European Commission. It contains ~3,039 occupations and ~13,939 skill/knowledge concepts, linked by typed relationships. It is the dataset this project is built on. Available at https://esco.ec.europa.eu.
+
+## ISCO
+**International Standard Classification of Occupations** — a hierarchical classification of occupations published by the International Labour Organization (ILO). ESCO occupations are grounded in ISCO-08 (the 2008 version). Example: ISCO group "2512" = "Software developers."
+
+## URI
+**Uniform Resource Identifier** — a string that uniquely identifies a resource. ESCO uses HTTP URIs to identify every concept, e.g. `http://data.europa.eu/esco/skill/abcdef`. Using URIs as identifiers means concepts are globally unique and can be cross-referenced with other linked data sources.
+
+## CSV
+**Comma-Separated Values** — a plain text file format where each line is a record and fields are separated by commas (or semicolons). The ESCO dataset is distributed as CSV files. Easy to open in Excel and easy to parse in Python with the `csv` module or pandas.
+
+## ETL
+**Extract, Transform, Load** — the process of taking data from a source (Extract), cleaning/reshaping it (Transform), and inserting it into a target database (Load). The ESCO import scripts in Phase 2 perform an ETL: read CSV files → parse and validate → load into Neo4j.
+
+## Docker
+A platform for running applications in isolated **containers**. A container packages the application code together with its runtime environment (Python version, libraries, etc.), so it runs the same way on every machine. Example: the `neo4j:5-community` Docker image contains Neo4j and everything it needs to run.
+
+## Docker Compose
+A tool for defining and running multiple Docker containers as a single service. Using a `docker-compose.yml` file, one command (`docker compose up`) starts all services (Neo4j, PostgreSQL, API). Services can communicate with each other by name (e.g. the API connects to `neo4j:7687`).
+
+## CI/CD
+**Continuous Integration / Continuous Delivery** — the practice of automatically running tests, linting, and builds every time code is pushed to a repository. This project uses GitHub Actions as the CI platform. If a test fails, the CI pipeline turns red and the developer is notified before the broken code merges.
+
+## FastAPI
+A modern Python web framework for building REST APIs. It automatically validates request data using Pydantic type hints and generates interactive API documentation (Swagger UI). Example: `@app.get("/api/v1/health")` creates an HTTP GET endpoint that the browser or curl can call.
+
+## REST
+**Representational State Transfer** — an architectural style for web APIs. REST APIs use HTTP verbs (GET, POST, PUT, DELETE) and URLs to represent resources and actions. Example: `GET /api/v1/skills/search?q=python` retrieves skills matching "python." The response is JSON.
+
+## Pydantic
+A Python library for data validation using type hints. Define a class with typed fields, and Pydantic automatically validates incoming data and raises clear errors if something is wrong. Example: a `SkillGapRequest` model ensures `occupationUri` is a non-empty string and `currentSkillUris` is a list.
+
+## Multi-stage Dockerfile
+A Dockerfile with multiple `FROM` instructions. The first stage (builder) compiles or installs dependencies. The final stage (runtime) copies only what's needed from the builder, resulting in a smaller, cleaner image. Example: install Python packages in stage 1 (needs build tools), copy only the installed packages to stage 2 (no build tools needed at runtime).
+
+## Volume (Docker)
+A persistent storage location managed by Docker. Data written to a volume survives `docker compose down` (unlike data written inside the container, which disappears). Example: `neo4j_data` volume stores the Neo4j database files so the imported ESCO data is not lost when you restart the container.
+
+## Ruff
+A fast Python linter and formatter written in Rust. It replaces three separate tools: `flake8` (linting), `black` (formatting), and `isort` (import sorting). Configured via `pyproject.toml`. Running `ruff check` finds code errors and style issues; `ruff format` applies automatic formatting.
+
+## HMR
+**Hot Module Replacement** — a feature of modern JavaScript bundlers (like Vite) that automatically updates the browser when you save a file, without a full page reload. This makes frontend development much faster.
+
+## Lifespan (FastAPI)
+A modern way to handle startup and shutdown events in FastAPI. Using `@asynccontextmanager`, code before `yield` runs at application startup and code after `yield` runs at shutdown. Preferred over the deprecated `@app.on_event("startup")` pattern.

@@ -1,0 +1,104 @@
+# =============================================================================
+# Docker Compose — Skills Graph
+#
+# Services:
+#   neo4j    — graph database (primary store)
+#   postgres — relational database (benchmark baseline only)
+#   api      — FastAPI backend
+#
+# Frontend is added in Phase 8.
+#
+# Usage:
+#   docker compose up -d          # start all services in the background
+#   docker compose logs -f api    # tail API logs
+#   docker compose down           # stop (data volumes persist)
+#   docker compose down -v        # stop AND delete data volumes
+# =============================================================================
+
+services:
+
+  # ---------------------------------------------------------------------------
+  # Neo4j — graph database
+  # ---------------------------------------------------------------------------
+  neo4j:
+    image: neo4j:5-community
+    container_name: skills-neo4j
+    ports:
+      - "7474:7474"   # HTTP browser UI: http://localhost:7474
+      - "7687:7687"   # Bolt protocol (used by the Python driver)
+    volumes:
+      - neo4j_data:/data          # persists the graph database across restarts
+      - neo4j_logs:/logs          # neo4j log files
+    environment:
+      # NEO4J_AUTH format: username/password
+      # Must match NEO4J_AUTH in .env
+      NEO4J_AUTH: ${NEO4J_AUTH:-neo4j/skillsgraph}
+      # Memory settings for Neo4j 5.x
+      # Neo4j 5 uses server.memory.heap.* (double underscore = dot in env var names)
+      NEO4J_server_memory_heap_initial__size: 512m
+      NEO4J_server_memory_heap_max__size: 1G
+    healthcheck:
+      # Poll the HTTP endpoint until Neo4j is ready (can take 15–30 s on first start)
+      test: ["CMD-SHELL", "wget -qO- http://localhost:7474 || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+
+  # ---------------------------------------------------------------------------
+  # PostgreSQL — benchmark baseline
+  # ---------------------------------------------------------------------------
+  postgres:
+    image: postgres:16-alpine
+    container_name: skills-postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-benchmark}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-benchmark}
+      POSTGRES_DB: ${POSTGRES_DB:-esco_benchmark}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-benchmark}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ---------------------------------------------------------------------------
+  # API — FastAPI backend
+  # ---------------------------------------------------------------------------
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: skills-api
+    ports:
+      - "8000:8000"
+    # Pass environment variables from the .env file (or host environment).
+    environment:
+      NEO4J_AUTH: ${NEO4J_AUTH:-neo4j/skillsgraph}
+      NEO4J_URI: bolt://neo4j:7687
+      POSTGRES_USER: ${POSTGRES_USER:-benchmark}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-benchmark}
+      POSTGRES_DB: ${POSTGRES_DB:-esco_benchmark}
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      API_VERSION: ${API_VERSION:-0.1.0}
+    depends_on:
+      neo4j:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    # Restart the API if it crashes (e.g. if Neo4j wasn't ready yet despite the health check)
+    restart: on-failure
+
+# =============================================================================
+# Named volumes — data persists between `docker compose down` restarts.
+# Use `docker compose down -v` to also delete the volumes.
+# =============================================================================
+volumes:
+  neo4j_data:
+  neo4j_logs:
+  postgres_data:
