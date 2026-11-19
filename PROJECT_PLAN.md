@@ -124,7 +124,7 @@ Data flow:
 
 | Fact | Value |
 |---|---|
-| **Version** | ESCO v1.2.1 (last update 10/12/2025), English CSV — verified in Phase 1, see ADR-003 |
+| **Version** | ESCO v1.2.1 (last update 10/12/2025), English CSV — confirmed by the student at download (2026-11-19), see ADR-003 |
 | **Source** | https://esco.ec.europa.eu → Download section → CSV format, English |
 | **Licence** | Commission Decision 2011/833/EU — free reuse with attribution: *"This service uses the ESCO classification of the European Commission."* Must indicate if data is modified. |
 | **Occupations** | 3,039 distinct occupations (conceptType `Occupation`; 3,043 rows, 4 URIs duplicated) + 619 ISCO groups (conceptType `ISCOGroup`) |
@@ -133,6 +133,7 @@ Data flow:
 | **Skill–Skill relations** | 5,818 rows: 5,629 optional + 189 essential. DIRECTED (`esco:relatedEssentialSkill` / `esco:relatedOptionalSkill`), not symmetric `skos:related`. Sparse: see BUILD_LOG Phase 1 (verified Phase 1) |
 | **Skill hierarchy** | `broaderRelationsSkillPillar_en.csv` — 20,819 rows (skill→group 13,723, skill→skill 6,460, group→group 636) |
 | **Occupation hierarchy** | `broaderRelationsOccPillar_en.csv` — 3,648 rows (occupation→ISCO 1,791, occupation→occupation 1,248, ISCO→ISCO 609) |
+| **In Neo4j after import (Phase 2, verified)** | Nodes: 3,039 Occupation, 13,939 Skill, 619 ISCOGroup, 640 SkillGroup (18,237). Relationships: 126,051 REQUIRES_SKILL, 5,818 RELATED_TO, 20,819 BROADER_THAN, 3,648 PART_OF (156,336). Identical after a second run. |
 
 ### CSV Files Used
 
@@ -194,13 +195,20 @@ Data flow:
     -- Trade-off: two separate types would allow Neo4j to skip scanning the
     -- property, but this matters only at scale we won't reach.
 
-(:Skill)-[:RELATED_TO]->(:Skill)
-    -- Relationship from ESCO's skillSkillRelations.
-    -- PHASE 1 FINDING: the CSV is DIRECTED (esco:relatedEssentialSkill /
-    -- esco:relatedOptionalSkill, 95% skill -> knowledge), not symmetric
-    -- skos:related, and sparse (5,818 rows, 40.5% of skills involved).
-    -- OPEN DECISION before Phase 2 (student): direction handling and whether
-    -- related skills / learning path also use other edges. See BUILD_LOG Phase 1.
+(:Skill)-[:RELATED_TO {relationType: "essential" | "optional"}]->(:Skill)
+    -- From ESCO's skillSkillRelations: "skill A needs (essential) or benefits
+    -- from (optional) skill B" (esco:relatedEssentialSkill / relatedOptionalSkill).
+    -- DIRECTED, stored exactly as ESCO gives it (original -> related). No symmetry
+    -- is assumed and no reverse edges are created (ADR-005).
+    -- Related-skills and learning-path queries traverse it WITHOUT direction
+    -- (-[:RELATED_TO]-), because they ask "are these skills connected?".
+    -- Sparse: 5,818 edges, 40.5% of skills involved (Phase 1).
+
+-- Co-occurrence (NOT stored, computed at query time, ADR-004):
+(:Skill)<-[:REQUIRES_SKILL]-(:Occupation)-[:REQUIRES_SKILL]->(:Skill)
+    -- Two skills are "co-occurring" when they are required by the same
+    -- occupations. Score = Jaccard over their occupation sets.
+    -- Counted as related when shared >= 2 AND jaccard >= 0.2.
 
 (:Skill)-[:BROADER_THAN]->(:Skill)
     -- Hierarchical: a skill is broader than (more general than) another.
@@ -211,7 +219,10 @@ Data flow:
     -- Skill group hierarchy.
 
 (:Occupation)-[:PART_OF]->(:ISCOGroup)
-    -- Occupation belongs to an ISCO group.
+    -- Occupation belongs to an ISCO group (1,791 rows).
+
+(:Occupation)-[:PART_OF]->(:Occupation)
+    -- Narrower occupation under a broader occupation (1,248 rows, found in Phase 1).
 
 (:ISCOGroup)-[:PART_OF]->(:ISCOGroup)
     -- ISCO group hierarchy (e.g. "2512" PART_OF "251" PART_OF "25" PART_OF "2").
@@ -223,7 +234,9 @@ Data flow:
 |---|---|
 | **Occupation and Skill as separate node labels** (not one generic "Concept" label) | Cypher queries are clearer with explicit labels. Label-based filtering is faster in Neo4j (label scan vs property filter). It matches the ESCO domain model. |
 | **`relationType` as a relationship property** (not separate relationship types) | Simplifies "give me all skills for this occupation" queries. See note above. |
-| **RELATED_TO direction** | OPEN (Phase 1 finding): ESCO's skill-skill relation is directed, not symmetric `skos:related`. To be decided with the student before Phase 2 and recorded in an ADR. |
+| **RELATED_TO stored with ESCO's direction, queried without direction** | ESCO's relation is directed ("A needs B"), not symmetric. We store it faithfully (with `relationType`) and let each query decide whether direction matters. For "are these skills connected?" it does not (ADR-005). |
+| **Co-occurrence computed at query time, not stored** | ESCO's own skill-skill edges are too sparse. Shared occupations give a dense, data-driven second signal. Computing it in the query keeps the database 100% ESCO data, with no derived edges to keep in sync (ADR-004). |
+| **Jaccard + minimum 2 shared occupations** | Raw counts favour generic skills ("manage staff": 334 occupations). Jaccard divides by the union, so generic skills score low. The minimum of 2 removes one-off coincidences (62% of pairs share only 1 occupation). |
 | **BROADER_THAN direction: broad → narrow** | Intuitive: "Python programming" is narrower than "programming". Following the edge means "get more specific". Traversing against the edge means "get more general". |
 | **SkillGroup and ISCOGroup as separate labels** | They exist in the ESCO data and provide hierarchy. Omitting them would lose the taxonomic structure. They are needed for navigating the skill/occupation tree, but not for the core API queries. |
 | **URI as the unique identifier** (not an auto-increment ID) | ESCO concepts are identified by URIs globally. Using the URI as our ID ensures idempotent imports (MERGE on URI), cross-referencing with ESCO, and no artificial ID mapping. |
@@ -256,12 +269,23 @@ LIMIT 10;
 MATCH (o:Occupation {uri: $occupationUri})-[r:REQUIRES_SKILL {relationType: 'essential'}]->(s:Skill)
 RETURN s.uri, s.preferredLabel;
 
--- Related skills within 2 hops
-MATCH (start:Skill {uri: $skillUri})-[:RELATED_TO*1..2]-(related:Skill)
+-- ESCO-related skills within 2 hops (direction ignored)
+MATCH path = (start:Skill {uri: $skillUri})-[:RELATED_TO*1..2]-(related:Skill)
 WHERE related <> start
-RETURN DISTINCT related.uri, related.preferredLabel,
-       min(length(shortestPath((start)-[:RELATED_TO*]-(related)))) AS distance
+RETURN related.uri, related.preferredLabel, min(length(path)) AS distance
 ORDER BY distance;
+
+-- Co-occurring skills (computed at query time, see section 6.1)
+MATCH (s:Skill {uri: $skillUri})<-[:REQUIRES_SKILL]-(:Occupation)-[:REQUIRES_SKILL]->(other:Skill)
+WHERE other <> s
+WITH s, other, count(*) AS shared
+WHERE shared >= 2
+WITH other, shared,
+     toFloat(shared) / (COUNT { (s)<-[:REQUIRES_SKILL]-() }
+                        + COUNT { (other)<-[:REQUIRES_SKILL]-() } - shared) AS jaccard
+WHERE jaccard >= 0.2
+RETURN other.uri, other.preferredLabel, shared, jaccard
+ORDER BY jaccard DESC;
 ```
 
 ---
@@ -329,14 +353,15 @@ Search occupations by name. Same structure as skill search.
 }
 ```
 
-#### 5.3 `GET /api/v1/skills/{skill_uri}/related?depth={depth}&limit={limit}`
+#### 5.3 `GET /api/v1/skills/{skill_uri}/related?source={source}&depth={depth}&limit={limit}`
 
-**Related Skills** — multi-hop traversal from a starting skill.
+**Related Skills** — skills related to a starting skill, from ESCO's own relations, from co-occurrence, or from both (section 6.1).
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `skill_uri` | string (path, required) | — | URL-encoded ESCO skill URI |
-| `depth` | integer | 2 | Max traversal depth (1–4) |
+| `source` | `esco` \| `cooccurrence` \| `both` | `both` | `esco` = multi-hop traversal over RELATED_TO; `cooccurrence` = skills that share occupations (Jaccard); `both` = ESCO results first, then co-occurrence |
+| `depth` | integer | 2 | Max RELATED_TO traversal depth (1–4). Only applies to `esco`; co-occurrence is always one step (skill → occupation → skill) |
 | `limit` | integer | 50 | Max results (1–200) |
 
 **Response 200:**
@@ -344,27 +369,39 @@ Search occupations by name. Same structure as skill search.
 {
   "startSkill": {
     "uri": "http://data.europa.eu/esco/skill/abcdef",
-    "preferredLabel": "Python programming"
+    "preferredLabel": "Python (computer programming)"
   },
+  "source": "both",
   "depth": 2,
   "relatedSkills": [
     {
       "uri": "http://data.europa.eu/esco/skill/ghijkl",
-      "preferredLabel": "Java programming",
-      "distance": 1
+      "preferredLabel": "<skill found by both methods>",
+      "source": "both",
+      "distance": 1,
+      "jaccard": 0.45,
+      "sharedOccupations": 6
     },
     {
       "uri": "http://data.europa.eu/esco/skill/mnopqr",
-      "preferredLabel": "software development",
-      "distance": 2
+      "preferredLabel": "C++",
+      "source": "cooccurrence",
+      "distance": null,
+      "jaccard": 0.92,
+      "sharedOccupations": 46
     }
   ],
   "count": 2
 }
 ```
+(Illustrative example. The C++ values are real numbers from the Phase 2 co-occurrence analysis; the first item is a placeholder. Real responses are documented in Phase 3.)
+
+- `distance` = RELATED_TO hops (null if the skill was found only through co-occurrence).
+- `jaccard` and `sharedOccupations` are null if the skill was found only through ESCO.
+- `source: "both"` on an item means that both methods found it.
 
 **Error 404:** skill not found.
-**Error 422:** depth out of range.
+**Error 422:** depth out of range, or unknown `source` value.
 
 #### 5.4 `POST /api/v1/skill-gap`
 
@@ -436,12 +473,12 @@ Search occupations by name. Same structure as skill search.
         "preferredLabel": "software testing"
       },
       "relationType": "essential",
-      "proximityScore": 1.5,
+      "proximity": {"source": "esco", "hops": 1, "jaccard": null},
       "closestCurrentSkill": {
         "uri": "http://data.europa.eu/esco/skill/aaa",
         "preferredLabel": "Python programming"
       },
-      "reason": "1 hop from 'Python programming' via RELATED_TO"
+      "reason": "1 hop from 'Python programming' via ESCO relation"
     },
     {
       "rank": 2,
@@ -450,16 +487,17 @@ Search occupations by name. Same structure as skill search.
         "preferredLabel": "agile development"
       },
       "relationType": "optional",
-      "proximityScore": 3.0,
+      "proximity": {"source": "cooccurrence", "hops": null, "jaccard": 0.34},
       "closestCurrentSkill": {
         "uri": "http://data.europa.eu/esco/skill/bbb",
         "preferredLabel": "software design"
       },
-      "reason": "2 hops from 'software design' via RELATED_TO"
+      "reason": "often required together with 'software design' (Jaccard 0.34)"
     }
   ]
 }
 ```
+(Illustrative example: real values come from Phase 5. `proximity.source` is `esco`, `cooccurrence` or `none`; see section 6.3 for the priority order.)
 
 **Error 404:** occupation or skill not found.
 
@@ -526,32 +564,64 @@ Health check endpoint.
 
 ## 6. Algorithms
 
-### 6.1 Related Skills (Multi-Hop Traversal)
+### 6.1 Related Skills (Two Sources)
 
-**Plain words:** Starting from a given skill, follow RELATED_TO edges outward up to `depth` hops. Collect all distinct skills reached. For each, record the shortest distance (number of hops) from the start skill. Return them sorted by distance (ascending), then alphabetically.
+**Why two sources:** ESCO's own skill-skill relations cover only 40.5% of skills (Phase 1). Co-occurrence over occupations covers 71.0% (ADR-004). Each source answers a slightly different question:
 
-**Cypher:**
+| Source | Question it answers | Strength | Weakness |
+|---|---|---|---|
+| `esco` | "Does ESCO say these skills belong together?" | Curated by experts | Sparse |
+| `cooccurrence` | "Are these skills required by the same jobs?" | Dense, data-driven | Means "used together", not "similar" |
+
+**A. `source=esco` — multi-hop traversal over RELATED_TO**
+
+*Plain words:* From the start skill, follow RELATED_TO edges in either direction (ADR-005), up to `depth` hops. For every skill reached, keep the shortest number of hops. Sort by distance, then alphabetically.
+
 ```cypher
-MATCH (start:Skill {uri: $skillUri})
-MATCH path = (start)-[:RELATED_TO*1..$depth]-(related:Skill)
+MATCH path = (start:Skill {uri: $skillUri})-[:RELATED_TO*1..$depth]-(related:Skill)
 WHERE related <> start
 WITH related, min(length(path)) AS distance
 RETURN related.uri AS uri, related.preferredLabel AS preferredLabel, distance
-ORDER BY distance, related.preferredLabel
+ORDER BY distance, preferredLabel
+LIMIT $limit
+```
+(`$depth` cannot be a query parameter inside a variable-length pattern in Cypher. The service puts the validated integer 1–4 into the query string. This is safe because Pydantic has already checked that it is an int.)
+
+**B. `source=cooccurrence` — shared occupations, scored with Jaccard**
+
+*Plain words:* Find every skill that is required by an occupation that also requires the start skill. Count how many occupations they share. Divide by the number of occupations that require either skill (the union): that is the Jaccard score. Keep pairs with at least 2 shared occupations and a Jaccard of at least 0.2. Sort by Jaccard, highest first.
+
+```cypher
+MATCH (s:Skill {uri: $skillUri})<-[:REQUIRES_SKILL]-(:Occupation)-[:REQUIRES_SKILL]->(other:Skill)
+WHERE other <> s
+WITH s, other, count(*) AS shared
+WHERE shared >= $minShared                                      // 2
+WITH other, shared,
+     toFloat(shared) / (COUNT { (s)<-[:REQUIRES_SKILL]-() }
+                        + COUNT { (other)<-[:REQUIRES_SKILL]-() } - shared) AS jaccard
+WHERE jaccard >= $minJaccard                                    // 0.2
+RETURN other.uri AS uri, other.preferredLabel AS preferredLabel, shared, jaccard
+ORDER BY jaccard DESC, shared DESC, preferredLabel
 LIMIT $limit
 ```
 
-**Closeness definition:** Shortest path length (unweighted hop count) in the RELATED_TO subgraph. This is the simplest meaningful definition: a skill that is 1 hop away shares a direct ESCO association; 2 hops means there is a mediating skill.
+*Why Jaccard corrects for generic skills:* "manage staff" is required by 334 occupations. Against a skill with 10 occupations, the union is at least 334, so Jaccard ≤ 10/334 ≈ 0.03, far below 0.2. A raw shared count would rank such generic skills at the top of every list.
+
+**C. `source=both` (default)**
+
+Run A and B. Merge the results by URI:
+1. ESCO results come first (sorted by distance), because they are curated statements.
+2. Then the co-occurrence-only results (sorted by Jaccard).
+3. A skill found by both is marked `source: "both"`, carries both scores, and keeps its ESCO position.
+4. Apply `limit` after the merge.
 
 **Limitations:**
-- All edges have equal weight. In reality, some skill associations are stronger than others, but ESCO does not provide edge weights.
-- Only RELATED_TO edges are used. BROADER_THAN edges could also indicate relatedness, but mixing edge types complicates interpretation. A future extension could assign different weights to different edge types.
-- The result set can grow exponentially with depth (branching factor). The `LIMIT` parameter prevents overwhelming results, but the traversal itself still happens. At depth 4+, performance may degrade.
+- ESCO edges have no weights: every hop counts the same.
+- At depth 3–4 the ESCO traversal can grow fast. The largest component has 2,724 skills (risk #4).
+- Co-occurrence cost grows with the start skill's number of occupations (max 340).
+- The thresholds (2, 0.2) come from the distribution in ADR-004. They are a judgement call, not a ground truth.
 
-**Alternatives considered:**
-- **Weighted shortest path (Dijkstra):** Requires edge weights, which ESCO doesn't provide. Could be synthesised (e.g., from co-occurrence in occupations), but that's a separate project.
-- **PageRank or betweenness centrality:** Graph-wide metrics, not relative to a start node. Useful for "most important skills" but not for "skills related to X".
-- **Jaccard similarity (on shared occupations):** Computationally expensive (requires counting shared occupations for every pair). Good for offline precomputation, out of scope here.
+**Alternatives considered:** raw shared count, Jaccard only, PMI/cosine, stored co-occurrence edges, hierarchy siblings, embeddings. See ADR-004.
 
 ### 6.2 Skill Gap
 
@@ -572,39 +642,61 @@ The set comparison (covered vs missing) is done in Python, not Cypher. This is a
 
 ### 6.3 Learning Path
 
-**Plain words:** Given the missing skills (from the skill gap) and the person's current skills:
-1. For each missing skill, find the shortest path to any of the person's current skills, traversing RELATED_TO edges.
-2. The proximity score is the length of this shortest path. If no path exists (disconnected), assign a high default score (999).
-3. Rank missing skills by: (a) essential before optional, (b) ascending proximity score, (c) alphabetical as tiebreaker.
-4. The rationale is: learn skills that are closest to what you already know first, because they are more likely to build on existing knowledge.
+**Plain words:** Given the missing skills (from the skill gap) and the person's current skills, find for each missing skill how close it is to something the person already knows. Learn the closest skills first, because they build on existing knowledge. Closeness uses **both sources, in a fixed priority**:
 
-**Cypher (for each missing skill):**
+| Priority | Proximity source | Condition | Sorted within the tier by |
+|---|---|---|---|
+| 1 | `esco` | An ESCO RELATED_TO path (any direction) of **at most 2 hops** to any current skill | hops, ascending |
+| 2 | `cooccurrence` | No such ESCO path, but co-occurrence with a current skill (shared ≥ 2, Jaccard ≥ 0.2) | best Jaccard, descending |
+| 3 | `none` | Neither | — (ranked last) |
+
+**Final ranking:**
+1. Essential before optional.
+2. Then by tier (1 → 2 → 3).
+3. Then by the score within the tier.
+4. Then alphabetically, so the result is deterministic.
+
+**Why this priority (defensible in one sentence each):**
+- ESCO relations are explicit expert statements. A short ESCO link (≤ 2 hops) is the strongest evidence that two skills belong together.
+- After 2 hops on a sparse, curated graph, the link becomes indirect. A strong co-occurrence (the same jobs need both) is then more informative, so 3–4 hop ESCO paths are not used here.
+- Essential first, because an occupation cannot be done without its essential skills.
+
+**Cypher (one query per missing skill):**
 ```cypher
-MATCH (missing:Skill {uri: $missingSkillUri})
-UNWIND $currentSkillUris AS currentUri
+// Tier 1: shortest ESCO path (<= 2 hops) to any current skill
+MATCH (missing:Skill {uri: $missingUri})
+UNWIND $currentUris AS currentUri
 MATCH (current:Skill {uri: currentUri})
-OPTIONAL MATCH path = shortestPath((current)-[:RELATED_TO*..6]-(missing))
-WITH current, missing, path,
-     CASE WHEN path IS NULL THEN 999 ELSE length(path) END AS dist
-ORDER BY dist
-LIMIT 1
-RETURN missing.uri AS missingUri,
-       current.uri AS closestCurrentUri,
-       current.preferredLabel AS closestCurrentLabel,
-       CASE WHEN path IS NULL THEN 999 ELSE length(path) END AS proximityScore
+MATCH path = shortestPath((missing)-[:RELATED_TO*..2]-(current))
+RETURN current.uri, current.preferredLabel, length(path) AS hops
+ORDER BY hops, current.preferredLabel LIMIT 1
+
+// Tier 2 (only if tier 1 is empty): best co-occurrence with a current skill
+MATCH (missing:Skill {uri: $missingUri})<-[:REQUIRES_SKILL]-(:Occupation)-[:REQUIRES_SKILL]->(current:Skill)
+WHERE current.uri IN $currentUris
+WITH missing, current, count(*) AS shared
+WHERE shared >= 2
+WITH current, shared,
+     toFloat(shared) / (COUNT { (missing)<-[:REQUIRES_SKILL]-() }
+                        + COUNT { (current)<-[:REQUIRES_SKILL]-() } - shared) AS jaccard
+WHERE jaccard >= 0.2
+RETURN current.uri, current.preferredLabel, jaccard
+ORDER BY jaccard DESC, current.preferredLabel LIMIT 1
 ```
 
-**Optimisation note:** Running `shortestPath` for each (missing, current) pair individually is O(M × C) where M = missing skills, C = current skills. For typical inputs (M < 30, C < 20), this is fine. For larger inputs, we could use a single BFS from all current skills simultaneously, but that adds complexity without a real need at this scale.
+**Complexity:** at most 2 queries per missing skill, so O(M) queries (M < 200 for every occupation: max 178 skills). The tier-1 query is bounded by 2 hops. The tier-2 query is bounded by the missing skill's occupations.
 
 **Limitations:**
-- The proximity heuristic is simple and may not reflect pedagogical reality. A skill that is 1 hop away in the ESCO graph is not necessarily easier to learn than one that is 2 hops away.
-- The learning path is a flat ranking, not a dependency graph. It does not encode "learn A before B because B requires A."
-- Skills with no path to any current skill (disconnected in the RELATED_TO subgraph) are placed at the end. This is a reasonable fallback but means some skills have no meaningful ordering.
+- Proximity is a heuristic. Being close in the graph does not guarantee that a skill is easier to learn.
+- The path is a flat ranking, not a prerequisite order. ESCO's direction ("A needs B") could support that later (ADR-005, "when I would choose differently").
+- Tier 3 skills have no meaningful order among themselves (alphabetical).
+- Mixing two kinds of score means hops and Jaccard are never compared directly: the tiers keep them apart.
 
 **Alternatives considered:**
-- **Topological sort on a dependency DAG:** Requires explicit skill prerequisites, which ESCO does not provide.
-- **Community detection (Louvain):** Could cluster skills and suggest learning cluster-by-cluster, but adds complexity and is harder to explain.
-- **Weighted proximity using BROADER_THAN edges:** Skills sharing a parent skill group might be closer. Viable extension but complicates the score calculation.
+- **Topological sort on prerequisites:** possible with RELATED_TO's direction, but the relation is too sparse to order most skills.
+- **One combined numeric score** (e.g. 1/hops mixed with Jaccard): it needs an arbitrary weight between the two, and it is hard to explain. Tiers are simpler.
+- **Community detection (Louvain):** harder to explain, and it adds a library (GDS).
+- **BROADER_THAN siblings:** groups are too broad (ADR-004).
 
 ---
 
@@ -1015,15 +1107,16 @@ esco-skills-graph/
 
 **Docs to write:**
 - `BUILD_LOG.md`: import process, commands, time taken, counts, decisions made
-- `ADR-004-import-strategy.md`: MERGE vs CREATE, batch size, LOAD CSV vs driver batching
-- `ADR-005-relationship-direction.md`: RELATED_TO stored directionally, queried undirectionally
+- `ADR-004-cooccurrence-relatedness.md`: co-occurrence as second relatedness source, Jaccard + thresholds from data
+- `ADR-005-relationship-direction.md`: RELATED_TO stored with ESCO's direction, queried without direction
+- `ADR-006-import-strategy.md`: MERGE vs CREATE, batch size, LOAD CSV vs driver batching
 - `GLOSSARY.md`: add Cypher, MERGE, constraint, index, LOAD CSV, idempotent
 
 **Questions the student must be able to answer after this phase:**
 1. What is the difference between `CREATE` and `MERGE` in Cypher, and why do we use `MERGE`?
 2. What is a uniqueness constraint in Neo4j, and what happens if you try to create a duplicate?
 3. How many skills and occupations were actually imported? How many REQUIRES_SKILL relationships?
-4. Why do we store RELATED_TO with a direction but query it without one?
+4. Why do we store RELATED_TO in ESCO's direction but query it without one, and why is co-occurrence not stored?
 5. What makes the import script idempotent, and why does that matter?
 
 ---
@@ -1040,10 +1133,10 @@ esco-skills-graph/
   - Proper shutdown (close driver on app shutdown)
 - [ ] Create `backend/app/models/skill.py`:
   - `SkillBase`, `SkillSearchResult`, `RelatedSkillsResponse` Pydantic models
-  - Input validation (depth 1–4, limit 1–200, query min 2 chars)
+  - Input validation (source in esco|cooccurrence|both, depth 1–4, limit 1–200, query min 2 chars)
 - [ ] Create `backend/app/services/skill_service.py`:
   - `search_skills(query, limit)` — full-text search query
-  - `get_related_skills(skill_uri, depth, limit)` — multi-hop traversal
+  - `get_related_skills(skill_uri, source, depth, limit)` — `esco` traversal, `cooccurrence` (Jaccard), or `both` merged (section 6.1)
   - `get_skill_by_uri(uri)` — single skill lookup
 - [ ] Create `backend/app/routers/skills.py`:
   - `GET /api/v1/skills/search`
@@ -1058,7 +1151,7 @@ esco-skills-graph/
 
 **Acceptance criteria:**
 - `GET /api/v1/skills/search?q=python` returns matching skills
-- `GET /api/v1/skills/{uri}/related?depth=2` returns related skills with distances
+- `GET /api/v1/skills/{uri}/related?depth=2` returns related skills with distances; `source=esco|cooccurrence|both` each work as in section 6.1
 - Invalid inputs return 422 with clear error messages
 - Non-existent skill URI returns 404
 - Tests pass (`pytest backend/tests/`)
@@ -1123,7 +1216,7 @@ esco-skills-graph/
 
 **Docs to write:**
 - `BUILD_LOG.md`: skill gap logic explained step by step, why set difference is done in Python
-- `ADR-006-gap-computation-python-vs-cypher.md`: why the set logic is in Python, not a complex Cypher query
+- `ADR-007-gap-computation-python-vs-cypher.md`: why the set logic is in Python, not a complex Cypher query
 
 **Questions the student must be able to answer after this phase:**
 1. Why is the skill gap endpoint POST instead of GET?
@@ -1143,23 +1236,23 @@ esco-skills-graph/
 - [ ] Create `backend/app/services/path_service.py`:
   - `compute_learning_path(occupation_uri, current_skill_uris)`:
     1. Compute skill gap (reuse `gap_service`)
-    2. For each missing skill, find shortest path to any current skill (via RELATED_TO)
-    3. Compute proximity score
-    4. Sort: essential first, then by proximity score ascending, then alphabetically
+    2. For each missing skill: tier 1 = ESCO RELATED_TO path <= 2 hops to a current skill; else tier 2 = best co-occurrence (Jaccard); else tier 3 = none (section 6.3)
+    3. Build the proximity object (source, hops, jaccard)
+    4. Sort: essential first, then tier, then score within tier, then alphabetically
     5. Build response with rank, reason, closest current skill
 - [ ] Create `backend/app/routers/learning_path.py`:
   - `POST /api/v1/learning-path`
-- [ ] Handle edge case: missing skill not connected to any current skill (proximity = 999, reason = "no path found")
-- [ ] Handle edge case: current skills list is empty (all missing skills get proximity = 999)
+- [ ] Handle edge case: missing skill not connected to any current skill (proximity source = "none", reason = "no connection found")
+- [ ] Handle edge case: current skills list is empty (all missing skills get source "none")
 - [ ] Register router, test manually
 - [ ] Write tests
 
 **Deliverables:** Working learning-path endpoint, tests passing.
 
 **Acceptance criteria:**
-- `POST /api/v1/learning-path` returns a ranked list of missing skills with proximity scores
-- Essential skills appear before optional skills at the same proximity level
-- Skills with no path get a high proximity score and are ranked last
+- `POST /api/v1/learning-path` returns a ranked list of missing skills with a proximity object
+- Essential skills appear before optional skills
+- Within essential/optional: ESCO tier, then co-occurrence tier, then "none" last
 - Results are deterministic (same input → same output)
 - Tests pass, ruff passes
 
@@ -1170,13 +1263,13 @@ esco-skills-graph/
 
 **Docs to write:**
 - `BUILD_LOG.md`: algorithm explained, example walkthrough with real data, performance notes
-- `ADR-007-proximity-metric.md`: why shortest path length, alternatives, limitations
+- `ADR-008-proximity-metric.md`: tiered proximity (ESCO <= 2 hops, then co-occurrence), alternatives, limitations
 
 **Questions the student must be able to answer after this phase:**
 1. How does `shortestPath` work in Cypher? What algorithm does Neo4j use internally?
 2. What is the time complexity of finding shortest paths for M missing skills × C current skills?
 3. Why do we prioritise essential skills over optional skills in the learning path?
-4. What does a proximity score of 999 mean, and why that specific number?
+4. Why are ESCO paths (<= 2 hops) ranked before co-occurrence, and why are hops and Jaccard never compared directly?
 5. What are the limitations of using hop count as a proxy for "learning difficulty"?
 
 ---
@@ -1227,7 +1320,7 @@ esco-skills-graph/
 **Docs to write:**
 - `BUILD_LOG.md`: benchmark setup, how to run it, initial findings
 - `docs/BENCHMARK.md`: full analysis
-- `ADR-008-benchmark-methodology.md`: why this specific approach, what it measures and doesn't
+- `ADR-009-benchmark-methodology.md`: why this specific approach, what it measures and doesn't
 - `GLOSSARY.md`: add recursive CTE, wall-clock time, percentile, warm-up, benchmark
 
 **Questions the student must be able to answer after this phase:**
@@ -1275,6 +1368,7 @@ esco-skills-graph/
 - [ ] Ensure all tests pass: `pytest --cov=app backend/tests/`
 - [ ] Update CI pipeline:
   - Add test coverage reporting
+  - Add `ruff check` / `ruff format --check` for `scripts/` (decided in Phase 2)
   - Ensure CI is green
 - [ ] Add the graph neighbourhood endpoint (`GET /api/v1/skills/{skill_uri}/neighbourhood`)
 - [ ] Write or update `README.md`:
@@ -1299,7 +1393,7 @@ esco-skills-graph/
 
 **Docs to write:**
 - `BUILD_LOG.md`: testing strategy, coverage results, error handling approach
-- `ADR-009-test-strategy.md`: unit vs integration, mocking vs real DB, Testcontainers decision
+- `ADR-010-test-strategy.md`: unit vs integration, mocking vs real DB, Testcontainers decision
 
 **Questions the student must be able to answer after this phase:**
 1. What is the difference between unit tests and integration tests? Which do you have?
@@ -1368,8 +1462,8 @@ esco-skills-graph/
 
 **Docs to write:**
 - `BUILD_LOG.md`: frontend setup, component structure, how Cytoscape.js is configured
-- `ADR-010-graph-library-cytoscape.md`: why Cytoscape.js, comparison with alternatives
-- `ADR-011-frontend-framework-react.md`: why React + Vite + TypeScript
+- `ADR-011-graph-library-cytoscape.md`: why Cytoscape.js, comparison with alternatives
+- `ADR-012-frontend-framework-react.md`: why React + Vite + TypeScript
 - `GLOSSARY.md`: add React, Vite, TypeScript, Cytoscape.js, canvas rendering, HMR, proxy
 
 **Questions the student must be able to answer after this phase:**
@@ -1732,7 +1826,7 @@ If [different context], I would choose [different option] because [reason].
 | 2 | **ESCO CSV column names differ from documentation** | Blocks Phase 2 import | Medium | Phase 1 inspection script verifies actual columns. Import script adapts based on actual headers, not assumed ones. |
 | 3 | **Neo4j takes too long to start in Docker** | Slows development and CI | Medium | Add health check in Docker Compose. Backend waits for Neo4j with retry logic. CI uses service containers with health checks. |
 | 4 | **Multi-hop Cypher queries at depth 4+ are slow** | Bad UX, benchmark inconclusive | Medium | Limit max depth to 4 in the API. Document the performance cliff and explain why (exponential path explosion). Profile with `EXPLAIN` / `PROFILE`. |
-| 5 | **skillSkillRelations.csv has few rows** | Graph is sparse, traversals return few results | Medium | Inspection in Phase 1 reveals this early. If too sparse, consider also traversing BROADER_THAN edges for relatedness (document the decision). Alternatively, connect skills that share many occupations (co-occurrence). |
+| 5 | **skillSkillRelations.csv has few rows** | Graph is sparse, traversals return few results | **Occurred** (Phase 1: 5,818 rows, 40.5% coverage) | Resolved with option D: co-occurrence over shared occupations, computed at query time with Jaccard ≥ 0.2 and ≥ 2 shared occupations (71.0% coverage). API `source=esco|cooccurrence|both`. See ADR-004, sections 6.1 and 6.3. |
 | 6 | **React + Cytoscape.js integration issues** | Blocks frontend Phase 8 | Low-Medium | The `react-cytoscapejs` wrapper is well-documented. Fallback: use Cytoscape.js directly with React refs. |
 | 7 | **PostgreSQL recursive CTE hits performance wall** | Benchmark is one-sided | Low | This is actually an expected and documentable result. If PostgreSQL is always slower, explain why (CTE materialisation, join explosion). If PostgreSQL is competitive, explain that too. |
 | 8 | **Student cannot explain a technical choice** | Fails interview | Medium | Every phase has "Student Check" questions. The Study Guide has 60+ questions with answers. Build understanding incrementally, not at the end. |

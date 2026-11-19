@@ -58,6 +58,7 @@ frontend/.vite/
 data/*.csv
 data/*.zip
 data/inspection_report.txt
+data/cooccurrence_report.txt
 
 # =============================================================================
 # Docker volumes (if mapped to local directories)

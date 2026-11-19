@@ -30,7 +30,9 @@ explain. English is enough for the API and the demo.
 
 How we know which version we have: the CSV files themselves do not contain a version
 number (checked: no version string in `conceptSchemes_en.csv`). The version is the one
-selected in the download form; the file timestamps in the zip (2025-12-16) are
+selected in the download form. **Confirmed by the student (Thomas) on 2026-11-19:**
+the files in `data/` were downloaded as ESCO v1.2.1, English, CSV, and are the files
+that were inspected in Phase 1. The file timestamps in the zip (2025-12-16) are
 consistent with the v1.2.1 release date. The version is recorded in
 `scripts/download_esco.py` (`ESCO_VERSION`) and in the inspection report.
 
