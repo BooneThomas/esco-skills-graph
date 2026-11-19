@@ -15,12 +15,8 @@ class Settings(BaseSettings):
     neo4j_uri: str = "bolt://neo4j:7687"
     neo4j_auth: str = "neo4j/skillsgraph"
 
-    # PostgreSQL (benchmark only)
-    postgres_user: str = "benchmark"
-    postgres_password: str = "benchmark"
-    postgres_db: str = "esco_benchmark"
-    postgres_host: str = "postgres"
-    postgres_port: int = 5432
+    # (No PostgreSQL settings: the API does not use PostgreSQL. Only the benchmark
+    # scripts on the host do, and they read their own environment variables.)
 
     # Co-occurrence thresholds for "related skills" (ADR-004, chosen from the real
     # distribution in Phase 2): a pair counts as related when the skills share at least
@@ -36,6 +32,10 @@ class Settings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         case_sensitive=False,
+        # The .env file is shared with Docker Compose and the host scripts, so it holds
+        # keys the API does not know (POSTGRES_*, NEO4J_URI_LOCAL, ...). Ignore them;
+        # the default ("forbid") made `app.config` crash when such a .env was present.
+        extra="ignore",
     )
 
     @property
@@ -47,14 +47,6 @@ class Settings(BaseSettings):
     def neo4j_password(self) -> str:
         """Parse password from NEO4J_AUTH (format: 'username/password')."""
         return self.neo4j_auth.split("/")[1]
-
-    @property
-    def postgres_dsn(self) -> str:
-        """Build a PostgreSQL DSN string from individual settings."""
-        return (
-            f"postgresql://{self.postgres_user}:{self.postgres_password}"
-            f"@{self.postgres_host}:{self.postgres_port}/{self.postgres_db}"
-        )
 
 
 # Single shared instance — imported by other modules as: from app.config import settings

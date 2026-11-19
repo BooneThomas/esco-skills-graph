@@ -102,17 +102,11 @@ services:
     environment:
       NEO4J_AUTH: ${NEO4J_AUTH:-neo4j/skillsgraph}
       NEO4J_URI: bolt://neo4j:7687
-      POSTGRES_USER: ${POSTGRES_USER:-benchmark}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-benchmark}
-      POSTGRES_DB: ${POSTGRES_DB:-esco_benchmark}
-      POSTGRES_HOST: postgres
-      POSTGRES_PORT: 5432
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       API_VERSION: ${API_VERSION:-0.1.0}
+    # Only Neo4j: the API does not use PostgreSQL (that is for the benchmark scripts).
     depends_on:
       neo4j:
-        condition: service_healthy
-      postgres:
         condition: service_healthy
     # Restart the API if it crashes (e.g. if Neo4j wasn't ready yet despite the health check)
     restart: on-failure

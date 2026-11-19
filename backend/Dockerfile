@@ -21,16 +21,13 @@ WORKDIR /build
 # hasn't changed, this layer is reused and pip install is skipped on rebuild).
 COPY pyproject.toml .
 
-# Install dependencies into a prefix directory so we can copy them cleanly.
+# pyproject.toml is the ONE list of dependencies. tomllib (Python standard library)
+# reads [project].dependencies and writes them as a requirements file; pip installs
+# exactly those pinned versions into a prefix directory so we can copy them cleanly.
+# Only the runtime dependencies: no dev extras (pytest, ruff) in the image.
 # --no-cache-dir keeps the image smaller.
-RUN pip install --no-cache-dir --prefix=/install \
-    "fastapi==0.115.6" \
-    "uvicorn[standard]==0.34.0" \
-    "neo4j==5.27.0" \
-    "pydantic==2.10.3" \
-    "pydantic-settings==2.7.0" \
-    "python-dotenv==1.0.1" \
-    "psycopg2-binary==2.9.10"
+RUN python -c "import tomllib; deps = tomllib.load(open('pyproject.toml', 'rb'))['project']['dependencies']; open('requirements.txt', 'w').write('\n'.join(deps))" \
+    && pip install --no-cache-dir --prefix=/install -r requirements.txt
 
 # ---------------------------------------------------------------------------
 # Stage 2: runtime — lean image
