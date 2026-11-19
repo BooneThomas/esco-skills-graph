@@ -1,19 +1,20 @@
 import { useCallback, useState } from 'react';
 import { findSkills } from './api/search';
+import { BenchmarkResults } from './components/BenchmarkResults';
 import { GraphExplorer } from './components/GraphExplorer';
 import { RelatedSkills } from './components/RelatedSkills';
 import { SearchBox } from './components/SearchBox';
 import { SkillGapTab } from './components/SkillGapTab';
 import type { SkillBase } from './types';
 
-type Tab = 'graph' | 'gap';
+type Tab = 'graph' | 'gap' | 'results';
 
 /**
  * Two tabs with plain React state, no router (ADR-013/014).
  * - Graph tab: re-mounted when shown (Cytoscape cannot lay out inside a hidden 0x0
  *   element). Its state (the history) lives HERE, so nothing is lost.
  * - Skill gap tab: always mounted, only hidden, so its form and results survive.
- * (A Results tab with the benchmark follows in Phase 10.)
+ * - Results tab: static data from the build (ADR-015), simply rendered when shown.
  */
 export default function App() {
   const [tab, setTab] = useState<Tab>('graph');
@@ -52,6 +53,14 @@ export default function App() {
           >
             Skill Gap &amp; Learning Path
           </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'results'}
+            onClick={() => setTab('results')}
+          >
+            Benchmark Results
+          </button>
         </nav>
       </header>
 
@@ -88,6 +97,12 @@ export default function App() {
       <div role="tabpanel" hidden={tab !== 'gap'}>
         <SkillGapTab />
       </div>
+
+      {tab === 'results' && (
+        <div role="tabpanel">
+          <BenchmarkResults />
+        </div>
+      )}
 
       <footer className="muted">
         This service uses the ESCO classification of the European Commission.
