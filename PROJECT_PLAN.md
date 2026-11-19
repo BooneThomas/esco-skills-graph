@@ -375,26 +375,26 @@ Search occupations by name. Same structure as skill search.
   "depth": 2,
   "relatedSkills": [
     {
-      "uri": "http://data.europa.eu/esco/skill/ghijkl",
-      "preferredLabel": "<skill found by both methods>",
-      "source": "both",
+      "uri": "http://data.europa.eu/esco/skill/5ef0c719-5bcb-49f8-b8eb-824388225333",
+      "preferredLabel": "use scripting programming",
+      "source": "esco",
       "distance": 1,
-      "jaccard": 0.45,
-      "sharedOccupations": 6
+      "jaccard": null,
+      "sharedOccupations": null
     },
     {
-      "uri": "http://data.europa.eu/esco/skill/mnopqr",
-      "preferredLabel": "C++",
-      "source": "cooccurrence",
-      "distance": null,
-      "jaccard": 0.92,
-      "sharedOccupations": 46
+      "uri": "http://data.europa.eu/esco/skill/3cd569a2-4f88-4c1e-9995-8dce8c5e51a7",
+      "preferredLabel": "JavaScript",
+      "source": "both",
+      "distance": 2,
+      "jaccard": 0.746,
+      "sharedOccupations": 44
     }
   ],
   "count": 2
 }
 ```
-(Illustrative example. The C++ values are real numbers from the Phase 2 co-occurrence analysis; the first item is a placeholder. Real responses are documented in Phase 3.)
+(Real response for "Python (computer programming)", `source=both&depth=2`, shortened to 2 items; Phase 3.)
 
 - `distance` = RELATED_TO hops (null if the skill was found only through co-occurrence).
 - `jaccard` and `sharedOccupations` are null if the skill was found only through ESCO.

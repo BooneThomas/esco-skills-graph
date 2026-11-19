@@ -108,3 +108,27 @@ Two items co-occur when they appear together in the same context. In this projec
 
 ## Jaccard similarity
 Overlap of two sets divided by their union: |A ∩ B| / |A ∪ B|, between 0 (nothing in common) and 1 (identical). For skills, A and B are the sets of occupations that require them. It corrects for generic skills: a skill required by 334 occupations has a large union with everything, so its Jaccard stays low. Example: Python vs C++ = 46 / (49 + 47 − 46) = 0.92.
+
+## Endpoint
+One URL plus HTTP method that the API answers, e.g. `GET /api/v1/skills/search`. In FastAPI, every endpoint is a Python function with a decorator such as `@router.get("/search")`.
+
+## Path parameter / query parameter
+A path parameter is part of the URL path and identifies a resource: in `/api/v1/skills/{skill_uri}/related`, `skill_uri` is a path parameter. A query parameter comes after `?` and modifies the request: `?source=esco&depth=2`. FastAPI reads both from the function signature and validates them (e.g. `depth` must be 1–4, otherwise 422).
+
+## URL encoding
+Replacing characters that have a meaning in URLs with `%XX` codes. An ESCO URI contains `:` and `/`, so it is sent as `http%3A%2F%2Fdata.europa.eu%2F...`. The server decodes it before routing. That is why the route uses `{skill_uri:path}`, which allows slashes inside the parameter.
+
+## Dependency injection
+A function does not create what it needs; it receives it from outside. In FastAPI, `driver: Driver = Depends(get_driver)` means "call get_driver for each request and pass the result in". Tests swap the dependency with `app.dependency_overrides[get_driver] = ...`, so no database is needed.
+
+## Connection pool
+A set of open database connections that are reused instead of opened per request. The Neo4j driver keeps a pool. That is why we create ONE driver at startup (in the lifespan) and close it at shutdown.
+
+## Full-text index
+An index that splits text into words (tokens) and finds nodes by word or prefix, ranked by relevance, like a search engine. Neo4j's full-text indexes use Apache Lucene. Example: `CALL db.index.fulltext.queryNodes('skill_label_fulltext', 'pyth*')` finds "Python (computer programming)". It is much faster than `WHERE label CONTAINS 'pyth'`, which scans every node.
+
+## Lucene query syntax
+The query language of full-text indexes: `*` (prefix), `AND`/`OR`, `+`, `-`, `"..."`, `:` and others have a special meaning. User input such as `c++` would break the query, so the service escapes these characters with a backslash.
+
+## Integration test
+A test that uses real components together, e.g. the service with a real Neo4j database. It is slower than a unit test (which replaces the database with a fake), but proves that the Cypher works on the real data. Our integration tests are skipped automatically when Neo4j is not running, e.g. in CI.

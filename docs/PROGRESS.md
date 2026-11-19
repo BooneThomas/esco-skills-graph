@@ -41,15 +41,16 @@
 - [x] Test idempotency (re-run: identical counts, 24/24 checks)
 - [x] README: real file names and import commands
 
-## Phase 3: Backend API — Related Skills
-- [ ] Create `backend/app/database.py` (Neo4j driver setup)
-- [ ] Create Pydantic models for skills
-- [ ] Create `skill_service.py` (search, related with `source=esco|cooccurrence|both`, get_by_uri)
-- [ ] Create `skills` router with endpoints
-- [ ] Register router in `main.py`
-- [ ] Test manually with Swagger UI
-- [ ] Write unit tests
-- [ ] Write API tests
+## Phase 3: Backend API — Related Skills ✅
+- [x] Create `backend/app/database.py` (Neo4j driver setup)
+- [x] Create Pydantic models for skills
+- [x] Create `skill_service.py` (search, related with `source=esco|cooccurrence|both`, get_by_uri)
+- [x] Create `skills` router with endpoints
+- [x] Register router in `main.py` (+ standard error format, driver in lifespan)
+- [x] Test manually against the Docker API (curl; `/docs` responds 200) — Swagger click-through: student
+- [x] Write unit tests (`test_skill_service.py`)
+- [x] Write API tests (`test_routers/test_skills_router.py`)
+- [x] Integration tests against real Neo4j, skipped when unavailable (`tests/integration/`)
 
 ## Phase 4: Backend API — Skill Gap
 - [ ] Create Pydantic models for occupations and skill gap

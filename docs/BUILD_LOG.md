@@ -433,3 +433,131 @@ Browse the graph at http://localhost:7474 (user `neo4j`, password from `NEO4J_AU
 
 5. **What makes the import script idempotent, and why does that matter?**
    → `MERGE` on the unique uri for nodes, `MERGE` on the (start, type, end) pattern for relationships, `SET` for properties, and `IF NOT EXISTS` for the schema. It matters because a failed or interrupted import can simply be run again ("fail loudly, then re-run"), and a re-import of updated data never creates duplicates.
+
+---
+
+## Phase 3 — Backend API: Related Skills
+
+### What Was Built
+- `backend/app/database.py`: creates the one Neo4j driver and provides the `get_driver` dependency.
+- `backend/app/models/skill.py`: Pydantic models (camelCase JSON) and the `RelatedSource` enum (`esco`, `cooccurrence`, `both`).
+- `backend/app/services/skill_service.py`: search, lookup by URI, and related skills from both sources, plus the merge logic.
+- `backend/app/routers/skills.py`:
+  - `GET /api/v1/skills/search?q=&limit=`
+  - `GET /api/v1/skills/{skill_uri}/related?source=&depth=&limit=`
+- `backend/app/main.py`:
+  - The driver is created in the lifespan and closed at shutdown.
+  - The router is registered.
+  - Errors use the standard format `{"detail", "status_code"}`.
+- `backend/app/config.py`: `cooccurrence_min_shared = 2` and `cooccurrence_min_jaccard = 0.2` (ADR-004).
+- Tests:
+  - `tests/conftest.py`
+  - `tests/test_skill_service.py` (unit)
+  - `tests/test_routers/test_skills_router.py` (API)
+  - `tests/integration/test_skills_integration.py` (real Neo4j)
+- `pyproject.toml`: `integration` marker. `README.md`: endpoint examples and the test commands.
+
+### How It Works — Data Flow of `GET /api/v1/skills/{uri}/related?source=both&depth=2`
+1. **Routing:** the client sends the URI URL-encoded (`http%3A%2F%2F...`). Uvicorn decodes the path. The route uses `{skill_uri:path}`, so the parameter may contain slashes and the whole URI is captured before `/related`.
+2. **Validation:** FastAPI validates the query parameters from the function signature.
+   - `source` must be a `RelatedSource` value.
+   - `depth` must be 1–4 and `limit` 1–200.
+   - Invalid input gives 422 before any database call.
+3. **Dependency injection:** `Depends(get_driver)` returns the driver that the lifespan stored on `app.state` at startup.
+4. **Service** (`get_related_skills`):
+   1. `get_skill_by_uri` runs a MATCH on the uri (an index lookup through the constraint). If nothing is found, it returns `None`, and the router answers 404.
+   2. **`esco`:** a traversal over `-[:RELATED_TO*1..depth]-` without direction (ADR-005). For every skill reached it keeps `min(length(path))`, then sorts by distance and label.
+   3. **`cooccurrence`:** the Jaccard query from ADR-004, with the thresholds taken from config.
+   4. **`both`:** both queries, then `merge_related`:
+      - ESCO results first;
+      - then the co-occurrence-only results;
+      - a skill found by both gets source `both` with both scores;
+      - finally the list is cut to `limit`.
+5. **Response:** the router builds `RelatedSkillsResponse`. FastAPI serialises it with camelCase aliases (`preferredLabel`, `sharedOccupations`).
+
+### Key Files
+- `backend/app/database.py`
+- `backend/app/models/skill.py`
+- `backend/app/services/skill_service.py`
+- `backend/app/routers/skills.py`
+- `backend/app/main.py`
+- `backend/tests/conftest.py`
+- `backend/tests/test_skill_service.py`
+- `backend/tests/test_routers/test_skills_router.py`
+- `backend/tests/integration/test_skills_integration.py`
+
+### Code Explained
+- **One driver, created in the lifespan.** The driver is a connection pool and is thread-safe. Creating it per request would be slow. `GraphDatabase.driver()` does not connect yet, so the API also starts while Neo4j is still booting.
+- **Sync `def` endpoints.** The Neo4j driver we use is synchronous. FastAPI runs sync endpoints in a thread pool, so a waiting query does not block other requests. Using `async def` with a sync driver *would* block the event loop.
+- **`driver.execute_query(..., routing_=RoutingControl.READ)`.** The simplest driver API in v5: it runs one query in a managed transaction (with retries) and returns the records. `READ` routing sends reads to a reader in a cluster; on our single instance it is simply correct intent.
+- **The depth is in the query text.** Cypher does not accept parameters inside `*1..N`. The service formats the depth into the string, but only after checking that it is an `int` from 1 to 4 (a `ValueError` otherwise). User text never reaches the query string; everything else is a `$parameter`.
+- **Full-text search.**
+  - `build_fulltext_query` lowercases and escapes every word (Lucene special characters such as `+ - ( ) : *`), then builds `(word OR word*)` per word, joined with `AND`.
+  - An exact word scores higher than a prefix match.
+  - Ties are ordered by label length, so "Python (computer programming)" comes before longer labels.
+  - Without escaping, `q=c++` would raise a Lucene parse error, which would become a 500.
+- **`source=both` fetches the full co-occurrence list (limit 200).** Every ESCO result that also co-occurs must be recognised as "both". This stays cheap because, with the ADR-004 thresholds, no skill has more than 87 co-occurring skills (Phase 2 grid).
+- **Error format.** The handler is registered on Starlette's `HTTPException`, the base class of FastAPI's. Our own 404 ("Skill ... not found") and an unknown route both return `{"detail": ..., "status_code": 404}`. 422 validation errors keep FastAPI's default format, which lists every invalid field; this is reviewed in Phase 7.
+- **Tests without a database.**
+  - **Unit tests:** a `FakeDriver` imitates `execute_query` and returns prepared rows per query keyword. It also records the queries, so tests can assert e.g. "source=esco never runs the co-occurrence query" and "the ADR-004 thresholds are passed".
+  - **API tests:** the service functions are replaced with `monkeypatch`, and `get_driver` is overridden. These tests only check the HTTP layer.
+  - **Integration tests:** they use a real driver. The session fixture skips them when Neo4j is unreachable or empty, so CI stays green.
+
+### Results (real, ESCO v1.2.1)
+- **Search:**
+  - `q=python` → "Python (computer programming)".
+  - `q=c++` → C#, C++, Objective-C, Microsoft Visual C++. Escaping works; the standard analyzer reduces "c++" to the token "c".
+  - `q=manage mus` → "manage musical staff".
+- **Related skills of "Python (computer programming)":**
+
+  | source | depth | results |
+  |---|---|---|
+  | esco | 1 | 1 ("use scripting programming") |
+  | esco | 2 | 5 |
+  | esco | 4 | 23 |
+  | cooccurrence | — | 78 (top: C++ 0.92, C# 0.918, Ruby 0.918) |
+  | both | 2 | 80 |
+
+  In `both`, "JavaScript" (distance 2, Jaccard 0.746, 44 shared) and "Ruby" are marked as found by both sources.
+- **Timings:** median of 5 warm runs, local Docker, `limit=200`. These are indications, not the benchmark (that is Phase 6).
+  - ESCO traversal, for the three skills with the most RELATED_TO edges (degree 25, 22, 20): 11–15 ms at depth 2, 3 and 4, with 33 to 85 results. There is no blow-up at depth 4, because the ESCO graph is sparse (risk #4 does not occur on this data).
+  - Co-occurrence for the most generic skill ("use different communication channels", 340 occupations): 39 ms and **0 results**. Jaccard filters out every partner (see Limitations).
+- **Docker:**
+  - `docker compose up -d --build api`, then curl against `localhost:8000`, gives the same responses.
+  - `/docs` responds 200.
+  - Clicking through Swagger UI is left to the student.
+
+### Limitations Found
+- **Generic skills get no co-occurring skills.** That is intended by Jaccard (ADR-004), but a user who asks for skills related to "manage staff" gets only ESCO results. This is documented, not hidden.
+- **Phase 6 note:** the ESCO RELATED_TO traversals are fast and small, even at depth 4. A benchmark on RELATED_TO alone will show small differences. The co-occurrence query (2 hops over 126,051 edges plus aggregation) is the heavier, more interesting candidate. To discuss when Phase 6 starts.
+
+### Problems Met and Solutions
+- **The first test run had 2 failures caused by the test fake itself:** the keyword `MATCH (s:Skill {uri` also occurs in the co-occurrence query, so the fake returned the wrong rows. The fix was a keyword unique to the lookup query (`RETURN s.uri AS uri`).
+- **Unknown routes returned a 404 without `status_code`.** A handler on FastAPI's `HTTPException` does not catch Starlette's routing 404. The handler is now registered on Starlette's base class.
+
+### How to Run / Test
+```bash
+cd backend
+pytest tests/ -v                       # 39 passed with Neo4j up; without: 32 passed, 7 skipped
+pytest tests/ --cov=app --cov-report=term-missing
+ruff check app/ tests/ && ruff format --check app/ tests/
+docker compose up -d --build api       # from repo root, then open http://localhost:8000/docs
+```
+Coverage after Phase 3: 91% (`skill_service.py` 98%, `routers/skills.py` 100%).
+
+### Student Check — 5 Questions
+
+1. **How does FastAPI's dependency injection work, and how do we use it for the Neo4j driver?**
+   → A parameter declared as `driver: Driver = Depends(get_driver)` is filled in by FastAPI, which calls `get_driver(request)` for every request. `get_driver` returns the one driver that the lifespan created at startup and stored on `app.state`. In tests, `app.dependency_overrides[get_driver]` replaces it, so the router runs without a database.
+
+2. **Walk through the data flow: a request hits `/api/v1/skills/{uri}/related` — what happens step by step?**
+   → The URI arrives URL-encoded and is decoded. The `:path` route captures it, including its slashes. FastAPI validates `source`, `depth` and `limit` (422 if invalid). `get_driver` provides the driver. The service looks up the skill (404 if it is missing), then runs the ESCO traversal, the co-occurrence query, or both and merges them. The router wraps the result in `RelatedSkillsResponse`, which is serialised as camelCase JSON.
+
+3. **What does `*1..2` mean in a Cypher path pattern?**
+   → A variable-length relationship: follow between 1 and 2 relationships of that type. `(a)-[:RELATED_TO*1..2]-(b)` finds every b reachable in one or two RELATED_TO steps, in either direction because there is no arrow. With `min(length(path))` we keep the shortest distance per skill.
+
+4. **Why do we use a full-text index instead of `CONTAINS` for search?**
+   → `WHERE s.preferredLabel CONTAINS 'pyth'` has to check every one of the 13,939 skill labels. A full-text (Lucene) index has already split the labels into words, so it finds words and prefixes directly and ranks them by relevance. The cost is a query syntax with special characters, which we escape.
+
+5. **What happens if the depth is set to 10? Why do we limit it to 4?**
+   → The API returns 422 before any query runs, because `depth` has `le=4`. In the service, a value outside 1–4 raises a `ValueError` before it is put into the query text. The reason for the limit: the number of paths can grow exponentially with depth (risk #4), and relatedness becomes meaningless after a few hops. On ESCO's sparse graph, depth 4 still takes ~12 ms, but the limit protects against denser data and makes the API predictable.

@@ -104,6 +104,18 @@ Expected response:
 
 The interactive API docs are at **http://localhost:8000/docs**.
 
+After a code change, rebuild the API container: `docker compose up -d --build api`.
+
+### 7. Try the endpoints
+
+```bash
+# Search skills (full-text, exact word or prefix)
+curl "http://localhost:8000/api/v1/skills/search?q=python"
+
+# Related skills: the skill URI must be URL-encoded; source = esco | cooccurrence | both
+curl "http://localhost:8000/api/v1/skills/http%3A%2F%2Fdata.europa.eu%2Fesco%2Fskill%2Fccd0a1d9-afda-43d9-b901-96344886e14d/related?source=both&depth=2&limit=10"
+```
+
 ---
 
 ## Running Tests
@@ -118,8 +130,11 @@ pip install -e ".[dev]"
 Run tests:
 
 ```bash
-pytest tests/ -v
+pytest tests/ -v                 # unit + API tests; integration tests run if Neo4j is up
+pytest tests/integration -v      # only the integration tests (needs imported ESCO data)
 ```
+
+Integration tests connect to `NEO4J_URI_LOCAL` (default `bolt://localhost:7687`) and are skipped automatically when Neo4j is not reachable, so CI stays green without a database.
 
 Run linting:
 
