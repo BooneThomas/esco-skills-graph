@@ -28,6 +28,16 @@ export function runLayout(cy: Core): void {
 }
 
 /**
+ * After the container changed size (in/out of fullscreen): let Cytoscape re-measure
+ * the container, then zoom/pan so the whole graph fills it, centred. Only the VIEW
+ * changes; node positions stay as the layout computed them (no new layout run).
+ */
+export function fitToContainer(cy: Core): void {
+  cy.resize();
+  cy.fit(undefined, LAYOUT_OPTIONS.padding);
+}
+
+/**
  * Hover state as a CSS-like class (Cytoscape's stylesheet has no :hover).
  * Hovering a node also marks its edges, so their labels ("requires (optional)") show.
  */

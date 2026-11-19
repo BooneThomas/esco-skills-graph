@@ -2,7 +2,8 @@ import cytoscape, { type Core, type EventObject, type StylesheetJson } from 'cyt
 import { useEffect, useRef, useState } from 'react';
 import { getNeighbourhood } from '../api/client';
 import { toElements } from '../lib/graphElements';
-import { runLayout, setHover } from '../lib/graphLayout';
+import { isFullscreen, toggleFullscreen } from '../lib/fullscreen';
+import { fitToContainer, runLayout, setHover } from '../lib/graphLayout';
 import type { GraphNode, NeighbourhoodResponse, SkillBase } from '../types';
 import { ErrorMessage } from './ErrorMessage';
 
@@ -104,6 +105,8 @@ export function GraphExplorer({ center, onNavigate }: Props) {
   const [reload, setReload] = useState(0); // "Try again" increments this to re-run the fetch
   const [loading, setLoading] = useState(false);
   const [selected, setSelected] = useState<GraphNode | null>(null);
+  const panelRef = useRef<HTMLElement>(null); // the part that goes fullscreen
+  const [fullscreen, setFullscreen] = useState(false);
 
   // 1. Create the Cytoscape instance once, destroy it when the component unmounts.
   useEffect(() => {
@@ -183,11 +186,32 @@ export function GraphExplorer({ center, onNavigate }: Props) {
     };
   }, []);
 
+  // 6. Fullscreen: the browser fires `fullscreenchange` on enter AND exit (also when the
+  //    user presses Escape). Then the panel has a new size: re-measure and fit the view.
+  //    The layout is NOT run again, so the node positions stay the same.
+  useEffect(() => {
+    const onChange = () => {
+      setFullscreen(isFullscreen(panelRef.current));
+      // wait one frame, so the browser has applied the new size before Cytoscape measures
+      requestAnimationFrame(() => {
+        if (cyRef.current) fitToContainer(cyRef.current);
+      });
+    };
+    document.addEventListener('fullscreenchange', onChange);
+    return () => document.removeEventListener('fullscreenchange', onChange);
+  }, []);
+
+  function onFullscreenClick() {
+    if (!panelRef.current) return;
+    // If the browser refuses (e.g. fullscreen disabled), simply stay in the normal view.
+    toggleFullscreen(panelRef.current).catch(() => undefined);
+  }
+
   const skills = data?.nodes.filter((n) => n.type === 'Skill').length ?? 0;
   const occupations = data?.nodes.filter((n) => n.type === 'Occupation').length ?? 0;
 
   return (
-    <section className="panel">
+    <section className="panel graph-panel" ref={panelRef}>
       <div className="panel-header">
         <h2>Graph</h2>
         <label>
@@ -205,6 +229,12 @@ export function GraphExplorer({ center, onNavigate }: Props) {
             <option value={100}>100</option>
           </select>
         </label>
+        {document.fullscreenEnabled && (
+          <button type="button" onClick={onFullscreenClick}>
+            {fullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+          </button>
+        )}
+        {fullscreen && <span className="muted">Esc also exits</span>}
         {loading && <span className="muted">loading…</span>}
       </div>
       {error !== null && <ErrorMessage error={error} onRetry={() => setReload((n) => n + 1)} />}

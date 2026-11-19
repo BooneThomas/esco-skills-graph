@@ -353,3 +353,22 @@ table.bench tr.win-postgres td:nth-child(7) {
 .panel + .panel {
   margin-top: 1rem;
 }
+
+/* --- Graph panel in fullscreen: the graph takes all the height that is left --------- */
+.graph-panel:fullscreen {
+  display: flex;
+  flex-direction: column;
+  border-radius: 0;
+  padding: 1rem;
+  overflow: auto;
+}
+
+.graph-panel:fullscreen .graph {
+  flex: 1;
+  height: auto;
+  min-height: 300px;
+}
+
+.graph-panel:fullscreen::backdrop {
+  background: #fff;
+}
