@@ -29,7 +29,7 @@ Ik heb de Europese ESCO-dataset, met 3.039 beroepen en 13.939 skills, in een gra
 - **Kwaliteit.**
   - 141 backendtests in vier lagen, waaronder end-to-end tests op een kleine testgraaf die ook in CI draaien;
   - 97% coverage;
-  - 32 frontend-unittests;
+  - 37 frontend-unittests;
   - elke keuze vastgelegd in een ADR (15 in totaal).
 
 ---
@@ -198,6 +198,14 @@ Starten: python scripts/demo_setup.py = docker compose up -d --build → wachten
 >
 > Na de wijziging heb ik hetzelfde gedaan: de frontend gaf meteen 200, zonder herstart. Er staat nog steeds geen pad achter de host in `proxy_pass`, dus gecodeerde ESCO-URI's komen ongewijzigd door. De vijf testantwoorden waren byte-identiek vóór en na de wijziging.
 
+**Waarom zie je niet alle labels in de graaf?**
+> Bij 30 tot 55 knopen lagen de labels over elkaar. Daarom:
+> - zijn alleen de namen van skills altijd zichtbaar, afgekort met "…" als ze lang zijn;
+> - verschijnen de namen van beroepen en de labels op de pijlen bij hover (pijlen ook als je ze selecteert);
+> - is de layout ruimer: `cose` met een afstoting van 50000 (standaard 2048), een ideale randlengte van 140 (standaard 32), een zwakkere zwaartekracht (0,1 in plaats van 1) en een grotere overlap-straf (40 in plaats van 4).
+>
+> Ik heb dat gemeten met Cytoscape zonder browser, op de echte buurt van Python bij 1/2 hops en 30/50/100 knopen: het aantal knopenparen dichter dan 40 px daalde van 62–216 naar 13–17. Een test controleert ook dat dezelfde data altijd dezelfde posities geeft.
+
 **Waarom Cytoscape.js, en waarom zonder wrapper?**
 > Een graaf van hoogstens 100 knopen moet leesbaar zijn en klikbaar. Cytoscape heeft daar layouts, stijlen en events voor. Ik gebruik het rechtstreeks: React geeft een lege `div`, en een `useEffect` maakt Cytoscape één keer aan en ruimt het weer op. De wrapper zou een extra dependency zijn die volgens het plan zelf achterloopt. De omzetting van API-data naar Cytoscape-elementen is een pure functie met unittests.
 
@@ -285,7 +293,7 @@ Starten: python scripts/demo_setup.py = docker compose up -d --build → wachten
 
 **Tests**
 - Backend: 141 tests: 50 unit, 63 API, 12 testgraaf, 16 ESCO.
-- Frontend: 32 Vitest-tests (API-client 6, graafomzetting 5, fouten/profiel/opmaak 12, benchmarkdata 9); ESLint, Prettier en TypeScript zonder fouten.
+- Frontend: 37 Vitest-tests (API-client 6, graafomzetting 5, fouten/profiel/opmaak 12, benchmarkdata 9, layout/hover 5); ESLint, Prettier en TypeScript zonder fouten.
 - Frontend-image: 74,5 MB; JavaScript-bundle 640 kB (geminificeerd).
 
 **Systeem (gemeten in Phase 11)**
@@ -330,7 +338,7 @@ URI's voor Swagger (deel B):
 | # | Actie | Verwacht (gemeten via de API) | Wat ik zeg |
 |---|---|---|---|
 | 1 | Typ `python` in het zoekveld | "Python (computer programming)" in de lijst | "Zoeken terwijl je typt: 250 ms debounce, en de full-text index in Neo4j." |
-| 2 | Kies Python | De graaf: Python in het midden, blauwe skills, oranje beroepen. Rechts: verwante skills (bron "both") | "React haalt het neighbourhood-endpoint op; Cytoscape.js tekent het op een canvas." |
+| 2 | Kies Python | De graaf: Python in het midden, blauwe skills met hun naam, oranje beroepen zonder naam. Hover over een beroep of pijl toont de naam of "requires (optional)". Rechts: verwante skills (bron "both") | "React haalt het neighbourhood-endpoint op; Cytoscape.js tekent het op een canvas." |
 | 3 | Rechts bron = "ESCO relations", hops = 1 | 1 resultaat: "use scripting programming" | "Dit is hoe dun ESCO is: 40,5% van de skills heeft minstens één ESCO-relatie." |
 | 4 | Hops = 4 | 23 resultaten | "Zoeken in beide richtingen; de pijlen in de graaf tonen de opgeslagen richting." |
 | 5 | Bron = "co-occurrence" | Bovenaan C++, Jaccard 0,920 (46 gedeelde beroepen); de lijst toont de eerste 50 van 78 | "Berekend bij de query over 126.051 relaties, met Jaccard ≥ 0,2 en ≥ 2 gedeelde beroepen." |

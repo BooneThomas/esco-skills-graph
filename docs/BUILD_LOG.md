@@ -1558,3 +1558,30 @@ docker compose down && docker compose up -d    # data stays (named volumes); `do
   - backend: ruff clean; pytest 141 passed; with CI's environment variables 125 passed, 16 skipped;
   - the frontend container was rebuilt and answers 200.
 - **Docs:** README (no frontend restart needed after rebuilding the API), PROGRESS, STUDY_GUIDE (new question, 502 instead of 504, 32 frontend tests), GLOSSARY ("DNS resolver"; 502/504 updated), ADR-014 (update note).
+
+### Graph Explorer Readability Fix (no new features)
+- **Problem (student, in the browser):** for "Python (computer programming)" with 1 hop and 30 nodes, the labels overlapped and the graph was unreadable.
+- **Change** (`GraphExplorer.tsx`, new `src/lib/graphLayout.ts`):
+  - **Edge labels** ("requires (optional)") are hidden by default and shown on hover (class `hover`) or when the edge is selected.
+  - **Occupation labels** are hidden by default and shown on hover. Skill labels stay, cut to one line with "…" at 110 px; on hover the full name wraps (at most 160 px). The centre always shows its full name.
+  - **Labels** sit under the node on a white, 85% opaque background.
+  - **Hover:** Cytoscape's stylesheet has no `:hover`, so `mouseover` / `mouseout` events call `setHover()`, which toggles a `hover` class. Hovering a node also marks its edges, so their labels show.
+  - **Roomier layout:** still `circle` → `cose`, now with `nodeRepulsion` 50000 (default 2048), `idealEdgeLength` 140 (default 32), `nodeOverlap` 40 (default 4), `gravity` 0.1 (default 1), padding 30, and `nodeDimensionsIncludeLabels: true` (browser only).
+  - **Unchanged:** click, Back, the 1/2 hops and 30/50/100 limits, the API calls.
+- **How the values were chosen (measured headless, real data):** Cytoscape in Node without a browser, on the real neighbourhood of Python, for 1/2 hops × 30/50/100 nodes. The metric is the number of node pairs closer than 40 px (node size 18 px).
+  - Old settings: 62 / 204 / 209 / 72 / 172 / 216 pairs (in the order 1 hop 30/50/100, then 2 hops 30/50/100), graph 127–219 px wide.
+  - Three candidates were compared. Candidate A (repulsion 8000, edge 60) gave 27–101; B (20000, 100) gave 8–46; C (50000, 140) gave 14–18. **C was chosen:** consistently the fewest close pairs, 25–135 ms per layout.
+  - Final settings: 13–17 pairs (graph 390–620 px).
+  - For a skill with a long name ("identify support mechanisms to develop your professional practice", 65 characters): 48–81 → 12–48 pairs, better in all six combinations.
+  - **Limit:** the smallest distance between two nodes stays about 16–20 px, so a few nodes still lie close together. Hover shows their names.
+- **Tests:** new `src/lib/graphLayout.test.ts` (5, headless):
+  - the roomier layout has fewer than half the close pairs of the `cose` defaults, and a wider graph;
+  - **the same data gives identical positions** (this verifies the "deterministic" claim of ADR-012, which was not measured before);
+  - the layout options keep `randomize: false` and `animate: false`;
+  - hovering a node marks the node and its edges, and only those; un-hovering clears it;
+  - hovering an edge marks only that edge.
+- **Checks:**
+  - ESLint, Prettier and TypeScript clean; Vitest **37 passed** (32 + 5); build OK (bundle 640,777 bytes);
+  - the frontend container was rebuilt, and the served bundle contains the new code.
+  - Right after the rebuild, one request via the frontend gave 502, because `--build frontend` also restarted the API container: nginx already used its new address 172.18.0.4, but uvicorn was not listening yet ("Connection refused"). 3 s later the same request gave 200. This is not a regression of the nginx fix.
+- **Not verified:** the visual result in a real browser. This is for the student (see the checklist in the chat / STUDY_GUIDE demo step 2).

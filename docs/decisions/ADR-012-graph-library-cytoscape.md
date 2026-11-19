@@ -37,7 +37,7 @@ Cytoscape.js 3.35.0, used directly. It ships its own TypeScript types, so no
   - RELATED_TO edges are blue lines, REQUIRES_SKILL edges dashed;
   - arrows show the direction stored in Neo4j (ADR-005);
   - edge labels: "related (essential)", "requires (optional)".
-- **Layout:** `circle` first (a fixed starting position per node, by order), then `cose` (force-directed) with `randomize: false`. The plan asked for "force-directed but deterministic"; `cose` alone starts from random positions. Starting from `circle` aims at the same picture for the same data. Repeating the layout was not measured; this is the intent, not a verified guarantee.
+- **Layout:** `circle` first (a fixed starting position per node, by order), then `cose` (force-directed) with `randomize: false`. The plan asked for "force-directed but deterministic"; `cose` alone starts from random positions. Starting from `circle` aims at the same picture for the same data. Update (Phase 11 readability fix): verified by a headless test (`graphLayout.test.ts`: two runs give identical positions); the `cose` settings were made roomier and labels of occupations and edges now show on hover only (BUILD_LOG).
 - **Interaction:** clicking a skill re-centres on it (a new API call). Clicking an occupation only shows its details: the API has no neighbourhood endpoint for occupations, and adding one would change the backend.
 - **Details panel:** label, type and URI. The node description from the plan is not shown, because the neighbourhood response has no description field. Adding one would be a backend change.
 
