@@ -22,6 +22,12 @@ class Settings(BaseSettings):
     postgres_host: str = "postgres"
     postgres_port: int = 5432
 
+    # Co-occurrence thresholds for "related skills" (ADR-004, chosen from the real
+    # distribution in Phase 2): a pair counts as related when the skills share at least
+    # `min_shared` occupations AND their Jaccard score is at least `min_jaccard`.
+    cooccurrence_min_shared: int = 2
+    cooccurrence_min_jaccard: float = 0.2
+
     # API metadata
     api_version: str = "0.1.0"
     log_level: str = "INFO"

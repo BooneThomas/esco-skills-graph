@@ -19,10 +19,14 @@ import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException
 
 from app.config import settings
+from app.database import create_driver
+from app.routers import skills
 
 # Configure logging as early as possible so all subsequent imports can log.
 logging.basicConfig(
@@ -36,16 +40,18 @@ logger = logging.getLogger(__name__)
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     """
     Lifespan context manager: code before yield = startup, after yield = shutdown.
-    The Neo4j driver is initialised lazily per-request (in Phase 3), so here
-    we only log that the application is starting up.
+    Startup creates the single Neo4j driver (a connection pool) and stores it on
+    app.state, where the get_driver dependency finds it. Shutdown closes it.
     """
     # --- startup ---
     logger.info("Skills Graph API starting up (version %s)", settings.api_version)
     logger.info("Neo4j URI: %s", settings.neo4j_uri)
+    app.state.driver = create_driver()
 
     yield  # application runs here
 
     # --- shutdown ---
+    app.state.driver.close()
     logger.info("Skills Graph API shutting down")
 
 
@@ -72,6 +78,27 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+# ---------------------------------------------------------------------------
+# Standard error response (PROJECT_PLAN section 5): {"detail": ..., "status_code": ...}
+# FastAPI's default only returns {"detail": ...}. We handle Starlette's HTTPException,
+# the base class of FastAPI's, so unknown routes (404 from the router) get the same
+# format as our own errors. Validation errors (422) keep
+# FastAPI's default format, which lists every invalid field; Phase 7 reviews this.
+# ---------------------------------------------------------------------------
+@app.exception_handler(HTTPException)
+def http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"detail": exc.detail, "status_code": exc.status_code},
+    )
+
+
+# ---------------------------------------------------------------------------
+# Routers
+# ---------------------------------------------------------------------------
+app.include_router(skills.router)
 
 
 # ---------------------------------------------------------------------------
