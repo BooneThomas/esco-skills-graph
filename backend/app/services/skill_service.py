@@ -3,7 +3,7 @@ Skill queries: search, lookup by URI, and related skills (PROJECT_PLAN section 6
 
 Structure:
   - Cypher strings are module constants, so they are easy to read and to test.
-  - `_read()` (= app.database.read) runs one read query and returns plain dicts.
+  - `read()` (= app.database.read) runs one read query and returns plain dicts.
   - Pure Python helpers (`build_fulltext_query`, `merge_related`) hold the logic that
     is not Cypher, so they can be unit-tested without a database.
 
@@ -16,8 +16,16 @@ from typing import Any
 from neo4j import Driver
 
 from app.config import settings
-from app.database import read as _read
-from app.models.skill import RelatedSkill, RelatedSource, SkillBase, SkillSummary
+from app.database import read
+from app.models.skill import (
+    GraphEdge,
+    GraphNode,
+    NeighbourhoodResponse,
+    RelatedSkill,
+    RelatedSource,
+    SkillBase,
+    SkillSummary,
+)
 from app.services.fulltext import build_fulltext_query
 
 MIN_DEPTH, MAX_DEPTH = 1, 4
@@ -72,23 +80,23 @@ def search_skills(driver: Driver, text: str, limit: int) -> list[SkillSummary]:
     search = build_fulltext_query(text)
     if not search:
         return []
-    rows = _read(driver, SEARCH_QUERY, search=search, limit=limit)
+    rows = read(driver, SEARCH_QUERY, search=search, limit=limit)
     return [SkillSummary.model_validate(row) for row in rows]
 
 
 def get_skill_by_uri(driver: Driver, uri: str) -> SkillSummary | None:
-    rows = _read(driver, GET_SKILL_QUERY, uri=uri)
+    rows = read(driver, GET_SKILL_QUERY, uri=uri)
     return SkillSummary.model_validate(rows[0]) if rows else None
 
 
 def esco_related(driver: Driver, uri: str, depth: int, limit: int) -> list[dict[str, Any]]:
     if not (isinstance(depth, int) and MIN_DEPTH <= depth <= MAX_DEPTH):
         raise ValueError(f"depth must be an int between {MIN_DEPTH} and {MAX_DEPTH}")
-    return _read(driver, ESCO_RELATED_QUERY.format(depth=depth), uri=uri, limit=limit)
+    return read(driver, ESCO_RELATED_QUERY.format(depth=depth), uri=uri, limit=limit)
 
 
 def cooccurring(driver: Driver, uri: str, limit: int) -> list[dict[str, Any]]:
-    return _read(
+    return read(
         driver,
         COOCCURRENCE_QUERY,
         uri=uri,
@@ -158,3 +166,66 @@ def get_related_skills(
     esco_rows = esco_related(driver, uri, depth, limit)
     cooc_rows = cooccurring(driver, uri, MAX_LIMIT)
     return base, merge_related(esco_rows, cooc_rows, limit)
+
+
+# --- Graph neighbourhood (PROJECT_PLAN section 5.6) --------------------------------------
+# Occupations that require the skill; essential first ('essential' < 'optional').
+REQUIRING_OCCUPATIONS_QUERY = """
+MATCH (o:Occupation)-[r:REQUIRES_SKILL]->(:Skill {uri: $uri})
+RETURN o.uri AS uri, o.preferredLabel AS preferredLabel, r.relationType AS relationType
+ORDER BY r.relationType, o.preferredLabel
+LIMIT $limit
+"""
+
+# The stored RELATED_TO edges between the selected skills, in their real direction.
+EDGES_BETWEEN_SKILLS_QUERY = """
+MATCH (a:Skill)-[r:RELATED_TO]->(b:Skill)
+WHERE a.uri IN $uris AND b.uri IN $uris
+RETURN a.uri AS source, b.uri AS target, r.relationType AS relationType
+ORDER BY source, target
+"""
+
+
+def get_neighbourhood(
+    driver: Driver, uri: str, depth: int, limit: int
+) -> NeighbourhoodResponse | None:
+    """A bounded subgraph around a skill, for the frontend graph view.
+
+    Node budget `limit` (centre included), filled in this order:
+      1. ESCO-related skills up to `depth` hops, nearest first (same query as /related);
+      2. occupations that require the centre skill, essential first.
+    Edges: only relationships that exist in the database (no co-occurrence).
+    """
+    center = get_skill_by_uri(driver, uri)
+    if center is None:
+        return None
+    nodes = [GraphNode(id=center.uri, label=center.preferred_label, type="Skill", is_center=True)]
+
+    related = esco_related(driver, uri, depth, limit - 1) if limit > 1 else []
+    nodes += [GraphNode(id=r["uri"], label=r["preferredLabel"], type="Skill") for r in related]
+
+    remaining = limit - len(nodes)
+    occupations = (
+        read(driver, REQUIRING_OCCUPATIONS_QUERY, uri=uri, limit=remaining) if remaining > 0 else []
+    )
+    nodes += [
+        GraphNode(id=o["uri"], label=o["preferredLabel"], type="Occupation") for o in occupations
+    ]
+
+    skill_uris = [n.id for n in nodes if n.type == "Skill"]
+    edges = [
+        GraphEdge(
+            source=e["source"],
+            target=e["target"],
+            type="RELATED_TO",
+            relation_type=e["relationType"],
+        )
+        for e in read(driver, EDGES_BETWEEN_SKILLS_QUERY, uris=skill_uris)
+    ]
+    edges += [
+        GraphEdge(
+            source=o["uri"], target=uri, type="REQUIRES_SKILL", relation_type=o["relationType"]
+        )
+        for o in occupations
+    ]
+    return NeighbourhoodResponse(nodes=nodes, edges=edges)

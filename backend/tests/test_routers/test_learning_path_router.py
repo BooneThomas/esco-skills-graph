@@ -36,7 +36,9 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple]:
             proximity=Proximity(
                 source=ProximitySource.COOCCURRENCE, jaccard=0.5, shared_occupations=4
             ),
-            closest_current_skill=SkillBase(uri="u:c", preferred_label="C"),
+            closest_current_skill=SkillBase(
+                uri="http://data.europa.eu/esco/skill/c", preferred_label="C"
+            ),
             reason="often required together with 'C' (Jaccard 0.5, 4 shared occupations)",
         )
         return LearningPathResponse(
@@ -51,10 +53,11 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple]:
 
 def test_learning_path_returns_camelcase_items(client: TestClient, calls: list) -> None:
     response = client.post(
-        "/api/v1/learning-path", json={"occupationUri": OCC, "currentSkillUris": ["u:c"]}
+        "/api/v1/learning-path",
+        json={"occupationUri": OCC, "currentSkillUris": ["http://data.europa.eu/esco/skill/c"]},
     )
     assert response.status_code == 200
-    assert calls == [(OCC, ["u:c"])]
+    assert calls == [(OCC, ["http://data.europa.eu/esco/skill/c"])]
     item = response.json()["learningPath"][0]
     assert item["relationType"] == "essential"
     assert item["proximity"] == {
@@ -63,11 +66,17 @@ def test_learning_path_returns_camelcase_items(client: TestClient, calls: list) 
         "jaccard": 0.5,
         "sharedOccupations": 4,
     }
-    assert item["closestCurrentSkill"] == {"uri": "u:c", "preferredLabel": "C"}
+    assert item["closestCurrentSkill"] == {
+        "uri": "http://data.europa.eu/esco/skill/c",
+        "preferredLabel": "C",
+    }
 
 
 def test_learning_path_unknown_occupation_is_404(client: TestClient, calls: list) -> None:
-    response = client.post("/api/v1/learning-path", json={"occupationUri": "http://x/o"})
+    response = client.post(
+        "/api/v1/learning-path",
+        json={"occupationUri": "http://data.europa.eu/esco/occupation/unknown"},
+    )
     assert response.status_code == 404
     assert response.json()["status_code"] == 404
 

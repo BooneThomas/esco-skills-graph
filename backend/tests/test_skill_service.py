@@ -100,3 +100,55 @@ def test_source_both_fetches_full_cooccurrence_list() -> None:
 def test_invalid_depth_is_rejected_before_it_reaches_the_query(depth: Any) -> None:
     with pytest.raises(ValueError):
         skill_service.esco_related(FakeDriver({}), "u:start", depth, 10)
+
+
+# --- get_neighbourhood ------------------------------------------------------------------
+NEIGHBOUR_ROWS = [esco("b", 1), esco("d", 1), esco("c", 2)]
+OCC_ROWS = [
+    {"uri": "o1", "preferredLabel": "O1", "relationType": "essential"},
+    {"uri": "o2", "preferredLabel": "O2", "relationType": "optional"},
+]
+
+
+def neighbourhood_driver() -> FakeDriver:
+    return FakeDriver(
+        {
+            GET_SKILL: [START],
+            "RELATED_TO*1..": lambda p: NEIGHBOUR_ROWS[: p["limit"]],
+            "MATCH (o:Occupation)-[r:REQUIRES_SKILL]": lambda p: OCC_ROWS[: p["limit"]],
+            "WHERE a.uri IN $uris": [
+                {"source": "u:start", "target": "b", "relationType": "essential"}
+            ],
+        }
+    )
+
+
+def test_neighbourhood_fills_skills_first_then_occupations() -> None:
+    result = skill_service.get_neighbourhood(neighbourhood_driver(), "u:start", 2, 50)
+    assert [(n.id, n.type, n.is_center) for n in result.nodes] == [
+        ("u:start", "Skill", True),
+        ("b", "Skill", False),
+        ("d", "Skill", False),
+        ("c", "Skill", False),
+        ("o1", "Occupation", False),
+        ("o2", "Occupation", False),
+    ]
+    assert [(e.source, e.target, e.type) for e in result.edges] == [
+        ("u:start", "b", "RELATED_TO"),
+        ("o1", "u:start", "REQUIRES_SKILL"),
+        ("o2", "u:start", "REQUIRES_SKILL"),
+    ]
+
+
+def test_neighbourhood_node_budget_includes_the_centre() -> None:
+    driver = neighbourhood_driver()
+    result = skill_service.get_neighbourhood(driver, "u:start", 1, 3)
+    related_params = next(p for q, p in driver.calls if "RELATED_TO*1.." in q)
+    assert related_params["limit"] == 2  # 3 nodes minus the centre
+    assert [n.id for n in result.nodes] == ["u:start", "b", "d"]
+    # budget used up by skills: the occupation query is not even sent
+    assert not any("MATCH (o:Occupation)-[r:REQUIRES_SKILL]" in q for q, _ in driver.calls)
+
+
+def test_neighbourhood_of_unknown_skill_is_none() -> None:
+    assert skill_service.get_neighbourhood(FakeDriver({}), "u:none", 1, 50) is None

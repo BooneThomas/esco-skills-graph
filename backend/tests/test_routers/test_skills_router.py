@@ -109,9 +109,43 @@ def test_related_rejects_invalid_params(client: TestClient, calls: list, params:
 def test_related_unknown_skill_gives_404_in_standard_format(
     client: TestClient, calls: list
 ) -> None:
-    response = client.get(f"/api/v1/skills/{quote('http://x/unknown', safe='')}/related")
+    response = client.get(
+        f"/api/v1/skills/{quote('http://data.europa.eu/esco/skill/unknown', safe='')}/related"
+    )
     assert response.status_code == 404
     assert response.json() == {
-        "detail": "Skill with URI 'http://x/unknown' not found",
+        "detail": "Skill with URI 'http://data.europa.eu/esco/skill/unknown' not found",
         "status_code": 404,
     }
+
+
+# --- neighbourhood --------------------------------------------------------------------------
+def test_neighbourhood_defaults_and_camelcase(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.models.skill import GraphEdge, GraphNode, NeighbourhoodResponse
+
+    seen: list[tuple] = []
+
+    def fake(driver: Any, uri: str, depth: int, limit: int) -> NeighbourhoodResponse:
+        seen.append((uri, depth, limit))
+        return NeighbourhoodResponse(
+            nodes=[GraphNode(id=uri, label="Python", type="Skill", is_center=True)],
+            edges=[
+                GraphEdge(source="o", target=uri, type="REQUIRES_SKILL", relation_type="optional")
+            ],
+        )
+
+    monkeypatch.setattr(skill_service, "get_neighbourhood", fake)
+    body = client.get(f"/api/v1/skills/{quote(URI, safe='')}/neighbourhood").json()
+    assert seen == [(URI, 1, 50)]
+    assert body["nodes"][0]["isCenter"] is True
+    assert body["edges"][0]["relationType"] == "optional"
+
+
+def test_neighbourhood_unknown_skill_is_404(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(skill_service, "get_neighbourhood", lambda *a: None)
+    response = client.get(f"/api/v1/skills/{quote(URI, safe='')}/neighbourhood")
+    assert response.status_code == 404

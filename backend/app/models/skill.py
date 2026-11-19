@@ -8,7 +8,7 @@ from enum import Enum
 
 from pydantic import Field
 
-from app.models.base import ApiModel
+from app.models.base import ApiModel, OccupationUri, SkillUri
 from app.models.occupation import OccupationBase
 
 
@@ -56,12 +56,15 @@ class RelatedSkillsResponse(ApiModel):
 
 
 # --- Skill gap (PROJECT_PLAN section 5.4 and 6.2) -------------------------------------
-MAX_CURRENT_SKILLS = 500  # a person never has more; protects the API from huge bodies
+# Max list size: an occupation requires up to 178 skills, so 500 leaves room for a full
+# profile while protecting the API from huge bodies (ADR-007; the plan's "50" was too low).
+MAX_CURRENT_SKILLS = 500
 
 
 class SkillGapRequest(ApiModel):
-    occupation_uri: str = Field(min_length=1)
-    current_skill_uris: list[str] = Field(default_factory=list, max_length=MAX_CURRENT_SKILLS)
+    # Format checked here (422); existence checked in the service (404).
+    occupation_uri: OccupationUri
+    current_skill_uris: list[SkillUri] = Field(default_factory=list, max_length=MAX_CURRENT_SKILLS)
 
 
 class SkillsByRelation(ApiModel):
@@ -120,3 +123,23 @@ class LearningPathResponse(ApiModel):
     occupation: OccupationBase
     learning_path: list[LearningPathItem]
     count: int
+
+
+# --- Graph neighbourhood (PROJECT_PLAN section 5.6) -------------------------------------
+class GraphNode(ApiModel):
+    id: str  # the ESCO URI
+    label: str
+    type: str  # "Skill" or "Occupation"
+    is_center: bool = False
+
+
+class GraphEdge(ApiModel):
+    source: str  # URI of the start node, in the direction stored in Neo4j
+    target: str
+    type: str  # "RELATED_TO" or "REQUIRES_SKILL"
+    relation_type: str | None = None  # essential / optional
+
+
+class NeighbourhoodResponse(ApiModel):
+    nodes: list[GraphNode]
+    edges: list[GraphEdge]

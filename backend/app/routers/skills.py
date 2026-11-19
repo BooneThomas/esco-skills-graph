@@ -11,16 +11,36 @@ and FastAPI runs sync endpoints in a thread pool so they do not block the event 
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from neo4j import Driver
 
 from app.database import get_driver
-from app.models.skill import RelatedSkillsResponse, RelatedSource, SkillSearchResponse
+from app.models.base import MAX_URI_LENGTH, SKILL_URI_PATTERN
+from app.models.skill import (
+    NeighbourhoodResponse,
+    RelatedSkillsResponse,
+    RelatedSource,
+    SkillSearchResponse,
+)
 from app.services import skill_service
 
 router = APIRouter(prefix="/api/v1/skills", tags=["skills"])
 
 DriverDep = Annotated[Driver, Depends(get_driver)]
+
+# A skill URI in the path: format checked (422) before the service checks existence (404).
+SkillUriPath = Annotated[
+    str,
+    Path(
+        pattern=SKILL_URI_PATTERN,
+        max_length=MAX_URI_LENGTH,
+        description="URL-encoded ESCO skill URI",
+    ),
+]
+
+
+def not_found(skill_uri: str) -> HTTPException:
+    return HTTPException(status_code=404, detail=f"Skill with URI '{skill_uri}' not found")
 
 
 @router.get("/search", response_model=SkillSearchResponse)
@@ -40,7 +60,7 @@ def search_skills(
 @router.get("/{skill_uri:path}/related", response_model=RelatedSkillsResponse)
 def related_skills(
     driver: DriverDep,
-    skill_uri: str,
+    skill_uri: SkillUriPath,
     source: RelatedSource = RelatedSource.BOTH,
     depth: Annotated[int, Query(ge=1, le=4, description="Max RELATED_TO hops (esco)")] = 2,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
@@ -48,7 +68,7 @@ def related_skills(
     """Related skills from ESCO relations, co-occurrence, or both (section 6.1)."""
     result = skill_service.get_related_skills(driver, skill_uri, source, depth, limit)
     if result is None:
-        raise HTTPException(status_code=404, detail=f"Skill with URI '{skill_uri}' not found")
+        raise not_found(skill_uri)
     start, related = result
     return RelatedSkillsResponse(
         start_skill=start,
@@ -57,3 +77,17 @@ def related_skills(
         related_skills=related,
         count=len(related),
     )
+
+
+@router.get("/{skill_uri:path}/neighbourhood", response_model=NeighbourhoodResponse)
+def neighbourhood(
+    driver: DriverDep,
+    skill_uri: SkillUriPath,
+    depth: Annotated[int, Query(ge=1, le=2, description="RELATED_TO hops")] = 1,
+    limit: Annotated[int, Query(ge=1, le=100, description="Max nodes incl. centre")] = 50,
+) -> NeighbourhoodResponse:
+    """Bounded subgraph for the frontend: related skills and requiring occupations (5.6)."""
+    result = skill_service.get_neighbourhood(driver, skill_uri, depth, limit)
+    if result is None:
+        raise not_found(skill_uri)
+    return result

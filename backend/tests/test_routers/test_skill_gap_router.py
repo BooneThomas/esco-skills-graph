@@ -19,7 +19,7 @@ OCC = "http://data.europa.eu/esco/occupation/f2b15a0e-e65a-438a-affb-29b9d50b77d
 def fake_gap(driver: Any, occupation_uri: str, current: list[str]) -> SkillGapResponse:
     if occupation_uri != OCC:
         raise NotFoundError(f"Occupation with URI '{occupation_uri}' not found")
-    skill = SkillBase(uri="u:a", preferred_label="A")
+    skill = SkillBase(uri="http://data.europa.eu/esco/skill/a", preferred_label="A")
     return SkillGapResponse(
         occupation=OccupationBase(uri=OCC, preferred_label="software developer"),
         covered_skills=SkillsByRelation(essential=[skill], optional=[]),
@@ -56,13 +56,15 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple]:
 def test_skill_gap_accepts_camelcase_body_and_returns_camelcase(
     client: TestClient, calls: list
 ) -> None:
-    body = {"occupationUri": OCC, "currentSkillUris": ["u:a"]}
+    body = {"occupationUri": OCC, "currentSkillUris": ["http://data.europa.eu/esco/skill/a"]}
     response = client.post("/api/v1/skill-gap", json=body)
     assert response.status_code == 200
-    assert calls == [(OCC, ["u:a"])]
+    assert calls == [(OCC, ["http://data.europa.eu/esco/skill/a"])]
     data = response.json()
     assert data["occupation"] == {"uri": OCC, "preferredLabel": "software developer"}
-    assert data["coveredSkills"]["essential"] == [{"uri": "u:a", "preferredLabel": "A"}]
+    assert data["coveredSkills"]["essential"] == [
+        {"uri": "http://data.europa.eu/esco/skill/a", "preferredLabel": "A"}
+    ]
     assert data["coverage"]["optionalPercentage"] is None
     assert data["coverage"]["essentialPercentage"] == 100.0
 
@@ -73,10 +75,12 @@ def test_skill_gap_current_skills_default_to_empty_list(client: TestClient, call
 
 
 def test_skill_gap_unknown_occupation_is_404(client: TestClient, calls: list) -> None:
-    response = client.post("/api/v1/skill-gap", json={"occupationUri": "http://x/occ"})
+    response = client.post(
+        "/api/v1/skill-gap", json={"occupationUri": "http://data.europa.eu/esco/occupation/unknown"}
+    )
     assert response.status_code == 404
     assert response.json() == {
-        "detail": "Occupation with URI 'http://x/occ' not found",
+        "detail": "Occupation with URI 'http://data.europa.eu/esco/occupation/unknown' not found",
         "status_code": 404,
     }
 

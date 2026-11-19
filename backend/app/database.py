@@ -19,7 +19,7 @@ So the API also starts when Neo4j is still booting.
 from typing import Any
 
 from fastapi import HTTPException, Request
-from neo4j import Driver, GraphDatabase, RoutingControl
+from neo4j import READ_ACCESS, Driver, GraphDatabase
 
 from app.config import settings
 
@@ -27,12 +27,19 @@ from app.config import settings
 def read(driver: Driver, query: str, **params: Any) -> list[dict[str, Any]]:
     """Run one read query and return the records as plain dicts.
 
-    execute_query runs the query in a managed transaction (retried on transient
-    errors). READ routing sends it to a reader in a cluster; on our single instance
-    it just states the intent. All services read through this one function.
+    All services read through this one function (ADR-011).
+
+    We use an auto-commit transaction (`session.run`): the driver sends the query and
+    the request for its results in one go. `driver.execute_query` (used until Phase 6)
+    wraps every query in a managed transaction (BEGIN + RUN + COMMIT, with retries),
+    which cost about 1.8 ms more per query in the benchmark (ADR-009).
+    Trade-off: auto-commit transactions are NOT retried automatically on transient
+    errors. For short, read-only queries that is acceptable: the client simply retries
+    the request, and a lost connection becomes a 503 (see main.py).
     """
-    records, _, _ = driver.execute_query(query, params, routing_=RoutingControl.READ)
-    return [record.data() for record in records]
+    with driver.session(default_access_mode=READ_ACCESS) as session:
+        result = session.run(query, params)
+        return [record.data() for record in result]
 
 
 def create_driver() -> Driver:
