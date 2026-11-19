@@ -1585,3 +1585,27 @@ docker compose down && docker compose up -d    # data stays (named volumes); `do
   - the frontend container was rebuilt, and the served bundle contains the new code.
   - Right after the rebuild, one request via the frontend gave 502, because `--build frontend` also restarted the API container: nginx already used its new address 172.18.0.4, but uvicorn was not listening yet ("Connection refused"). 3 s later the same request gave 200. This is not a regression of the nginx fix.
 - **Not verified:** the visual result in a real browser. This is for the student (see the checklist in the chat / STUDY_GUIDE demo step 2).
+
+### Graph Explorer Fullscreen (small change, student's request)
+- **What:** a "Fullscreen" / "Exit fullscreen" button in the graph panel's header. Escape also exits.
+- **Choice: the browser's Fullscreen API** (`element.requestFullscreen()` / `document.exitFullscreen()`), **not a CSS overlay**:
+  - Escape and exiting are handled by the browser itself, so there is no key handler of our own;
+  - the panel really fills the screen, with no browser bars;
+  - it is supported by Edge, Chrome and Firefox on Windows;
+  - no dependency.
+  - A CSS overlay (`position: fixed; inset: 0`) would also work where the API is blocked (some iframes, iPhone Safari), but it needs its own Escape handling and stays inside the browser window. The button is only shown when `document.fullscreenEnabled` is true; if the browser refuses, the view simply stays normal.
+- **What goes fullscreen:** the whole graph panel (`<section class="graph-panel">`), not only the canvas, so the **hops / max nodes** selects, the summary line and the details box stay usable.
+  - **"← Back" and the related-skills panel are outside the graph panel**, so they are not visible in fullscreen. Clicking a skill still re-centres; Esc returns to the full page.
+- **Size:** CSS `.graph-panel:fullscreen` turns the panel into a flex column, and the graph div takes the remaining height (`flex: 1`).
+  - On the `fullscreenchange` event (enter, exit, Escape), the component waits one animation frame, then calls `fitToContainer(cy)` = `cy.resize()` + `cy.fit(padding 30)`.
+  - That changes only the **view** (zoom and pan), so the graph fills the new box, centred. **The layout is not run again**, so the node positions stay the same.
+  - A zoom or pan you made yourself is replaced by this fit. Keeping it on a box that changes size would leave the graph in a corner.
+- **Unchanged:** click to re-centre (it stays fullscreen; the new layout fits the fullscreen box), Back, hover labels, the hops / max nodes limits, the related-skills panel, and the deterministic layout (`graphLayout.test.ts` unchanged and green).
+- **Tests:** new `src/lib/fullscreen.test.ts` (5, no browser):
+  - `toggleFullscreen` enters when nothing is fullscreen, exits when the panel is fullscreen, and passes a refusal on;
+  - `isFullscreen`;
+  - `fitToContainer` (headless Cytoscape) leaves every node position exactly unchanged, also when called twice (enter and exit).
+- **Checks:**
+  - ESLint, Prettier and TypeScript clean; Vitest **42 passed** (37 + 5); build OK (JS 641,491 bytes, CSS 3,836 bytes);
+  - the frontend container was rebuilt; the served bundle contains `requestFullscreen` and `fullscreenchange`, the CSS contains `.graph-panel:fullscreen`; the API answers 200 via the frontend.
+- **Not verified:** the real fullscreen in a browser. That needs a user click, so it cannot be tested from the command line. This is for the student (STUDY_GUIDE demo step 8b).

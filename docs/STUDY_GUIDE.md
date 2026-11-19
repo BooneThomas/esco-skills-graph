@@ -29,7 +29,7 @@ Ik heb de Europese ESCO-dataset, met 3.039 beroepen en 13.939 skills, in een gra
 - **Kwaliteit.**
   - 141 backendtests in vier lagen, waaronder end-to-end tests op een kleine testgraaf die ook in CI draaien;
   - 97% coverage;
-  - 37 frontend-unittests;
+  - 42 frontend-unittests;
   - elke keuze vastgelegd in een ADR (15 in totaal).
 
 ---
@@ -293,7 +293,7 @@ Starten: python scripts/demo_setup.py = docker compose up -d --build → wachten
 
 **Tests**
 - Backend: 141 tests: 50 unit, 63 API, 12 testgraaf, 16 ESCO.
-- Frontend: 37 Vitest-tests (API-client 6, graafomzetting 5, fouten/profiel/opmaak 12, benchmarkdata 9, layout/hover 5); ESLint, Prettier en TypeScript zonder fouten.
+- Frontend: 42 Vitest-tests (API-client 6, graafomzetting 5, fouten/profiel/opmaak 12, benchmarkdata 9, layout/hover 5, fullscreen 5); ESLint, Prettier en TypeScript zonder fouten.
 - Frontend-image: 74,5 MB; JavaScript-bundle 640 kB (geminificeerd).
 
 **Systeem (gemeten in Phase 11)**
@@ -345,6 +345,7 @@ URI's voor Swagger (deel B):
 | 6 | Bron = "both", hops = 2 | JavaScript met paars label `both` (Jaccard 0,746) | "ESCO eerst, want dat is gecureerd; daarna co-occurrence." |
 | 7 | Klik in de graaf op een blauwe skill, dan op "← Back" | De graaf hercentreert, Back gaat terug | "Elke klik is een nieuwe API-call; de geschiedenis staat in de React-state van App." |
 | 8 | Graaf: hops 2, max nodes 100 | Meer knopen, nooit meer dan 100 | "De API begrenst het aantal knopen; een graaf met 14.000 knopen is onleesbaar en traag." |
+| 8b | Klik "Fullscreen" bij de graaf; klik een blauwe skill; druk Esc | Het graafvak (met hops en max nodes) vult het scherm; hercentreren werkt; Esc keert terug | "Fullscreen API van de browser: Esc werkt vanzelf. Bij in- en uitgaan meet Cytoscape het vak opnieuw en past het de zoom aan; de layout draait niet opnieuw, dus de posities blijven gelijk." |
 | 9 | (optioneel) Zoek "use different communication channels", bron co-occurrence | 0 resultaten, met een uitleg eronder | "Bewust: Jaccard filtert generieke skills weg." |
 
 *Tab "Skill Gap & Learning Path"*
