@@ -6,7 +6,7 @@ A small-scale skills intelligence system built on the [ESCO dataset](https://esc
 2. **Skill gap** — given a list of skills and a target occupation, which required skills are covered and which are missing?
 3. **Learning path** — of the missing skills, in what order should they be learned, based on graph proximity to skills already known?
 
-A benchmark compares Neo4j (Cypher) against PostgreSQL (recursive CTEs) for multi-hop traversal queries. A React frontend has two tabs: **Graph Explorer** (a bounded subgraph around a skill, plus its related skills) and **Skill Gap & Learning Path** (choose an occupation and your skills, see what is missing and in which order to learn it). A third tab, **Benchmark Results**, shows the Neo4j vs PostgreSQL measurements straight from `benchmark/results/` (with the conclusion and limitations).
+A benchmark compares Neo4j (Cypher) against PostgreSQL (recursive CTEs) for multi-hop traversal queries. A React frontend has three tabs: **Graph Explorer** (a bounded subgraph around a skill, plus its related skills), **Skill Gap & Learning Path** (choose an occupation and your skills, see what is missing and in which order to learn it) and **Benchmark Results** (the Neo4j vs PostgreSQL measurements straight from `benchmark/results/`, with the conclusion and limitations).
 
 > This service uses the ESCO classification of the European Commission.
 
@@ -18,10 +18,11 @@ A benchmark compares Neo4j (Cypher) against PostgreSQL (recursive CTEs) for mult
 |---|---|---|
 | Docker | ≥ 24 | Run all services in containers |
 | Docker Compose | ≥ 2.20 | Orchestrate services with one command |
-| Python | 3.12 | Data scripts and backend tests on the host (optional) |
-| Node.js | 20.17.0 | Frontend development on the host (optional; Docker builds it too) |
+| Python | 3.12 | **Required** for the one-time data import (runs on the host); also for backend tests |
+| Node.js | 20.17.0 | Optional: frontend development on the host (Docker builds the frontend itself) |
 
-> **RAM:** Neo4j needs at least 1.5 GB of available RAM. Recommended: 4 GB total for all services.
+> **RAM:** Neo4j is configured with a 1 GB heap and a 512 MB page cache; plan for about 4 GB free for all services.
+> **Ports:** 3000 (frontend), 8000 (API), 7474/7687 (Neo4j), 5432 (PostgreSQL) must be free.
 
 ---
 
@@ -37,8 +38,8 @@ cd esco-skills-graph
 ### 2. Create your environment file
 
 ```bash
-cp .env.example .env
-# No changes needed for local development — the defaults work out of the box.
+cp .env.example .env        # Windows (cmd/PowerShell): copy .env.example .env
+# Optional: the defaults in docker-compose.yml already match .env.example.
 ```
 
 ### 3. Download the ESCO dataset
@@ -70,26 +71,31 @@ python scripts/download_esco.py   # verifies files and columns
 python scripts/inspect_esco.py    # data-quality report -> data/inspection_report.txt
 ```
 
-### 4. Start the services
+### 4. Install the Neo4j driver on the host
+
+The import runs on your machine (not in a container), because it reads the CSVs from `data/`:
 
 ```bash
-docker compose up -d neo4j postgres
+pip install neo4j==5.27.0
 ```
 
-Wait ~30 seconds for Neo4j to be ready, then:
+### 5. Start everything and import — one command
 
 ```bash
-docker compose up -d api frontend
+python scripts/demo_setup.py
 ```
 
-### 5. Import the ESCO data into Neo4j
+It runs `docker compose up -d --build`, waits until Neo4j and the API are ready, imports the ESCO data **only if Neo4j is still empty** (~25 s) and checks it (24 checks), waits for the frontend and opens http://localhost:3000. Use `--no-browser` to skip the browser.
 
-Requires the Neo4j Python driver on the host (`pip install neo4j==5.27.0`) and Neo4j running.
+The same steps by hand:
 
 ```bash
-python scripts/import_neo4j.py    # idempotent, ~25 s; safe to run again
+docker compose up -d --build      # Neo4j, PostgreSQL, API, frontend (the API waits for a healthy Neo4j)
+python scripts/import_neo4j.py    # idempotent; safe to run again
 python scripts/verify_import.py   # asserts counts, constraints, direction, co-occurrence
 ```
+
+The data lives in Docker named volumes: `docker compose down` and `up` keep it; only `docker compose down -v` deletes it (then import again).
 
 Optional: `python scripts/analyse_cooccurrence.py` reproduces the threshold analysis behind ADR-004.
 
@@ -136,6 +142,18 @@ Learning path: same body, `POST http://localhost:8000/api/v1/learning-path`. It 
 
 ---
 
+## Demo Walkthrough
+
+Three scenarios in the frontend (http://localhost:3000). The full click-by-click script with the expected numbers is in [docs/STUDY_GUIDE.md](docs/STUDY_GUIDE.md) §7 (in Dutch).
+
+1. **"Show me skills related to Python"** — tab *Graph Explorer*: search `python`, pick "Python (computer programming)". The graph shows its ESCO relations and the occupations that require it; the panel on the right lists related skills by source (ESCO relations: 1 at depth 1; co-occurrence: C++ first, Jaccard 0.920).
+2. **"I know Python — what is my gap for software developer?"** — tab *Skill Gap & Learning Path*: choose the occupation `software developer`, add `python`, click *Analyse skill gap*: essential 0 / 24, optional 1 / 84.
+3. **"In what order should I learn the missing skills?"** — same tab, *Generate learning path*: #1 "computer programming" (2 ESCO hops from Python), then skills that co-occur with Python; every item shows its proximity, the closest skill you have and the reason.
+
+The third tab, *Benchmark Results*, shows the Neo4j vs PostgreSQL measurements with their limitations.
+
+---
+
 ## Frontend Development
 
 The Docker image serves a production build with nginx on port 3000. For development with hot reloading:
@@ -157,7 +175,7 @@ How a request travels: browser → `/api/...` (same origin) → Vite proxy (dev)
 
 ## Benchmark (Neo4j vs PostgreSQL)
 
-With both databases running and Neo4j imported:
+With both databases running and Neo4j imported (needs `pip install psycopg2-binary==2.9.10` on the host):
 
 ```bash
 python scripts/import_postgres.py       # same data into PostgreSQL, counts checked vs Neo4j (~15 s)
@@ -173,7 +191,7 @@ The frontend's Results tab reads these files **at build time** (ADR-015): after 
 
 ## Running Tests
 
-Install dev dependencies locally (optional — CI runs these automatically):
+Install the backend with its dev dependencies (pytest, ruff; optional — CI runs these automatically):
 
 ```bash
 cd backend
@@ -263,6 +281,7 @@ esco-skills-graph/
 | [docs/BUILD_LOG.md](docs/BUILD_LOG.md) | Running log of what was built and how it works |
 | [docs/PROGRESS.md](docs/PROGRESS.md) | Phase/task checklist |
 | [docs/BENCHMARK.md](docs/BENCHMARK.md) | Benchmark methodology and results |
+| [docs/STUDY_GUIDE.md](docs/STUDY_GUIDE.md) | Interview study guide and demo script (Dutch) |
 | [docs/GLOSSARY.md](docs/GLOSSARY.md) | Glossary of technical terms |
 | [docs/decisions/](docs/decisions/) | Architecture Decision Records |
 

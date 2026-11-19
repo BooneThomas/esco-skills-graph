@@ -1,5 +1,5 @@
 """
-Phase 0 — placeholder test for the health endpoint.
+Tests for the health endpoint (written in Phase 0, still valid).
 
 Uses FastAPI's TestClient (backed by httpx) to call the /api/v1/health endpoint
 without starting a real server or connecting to Neo4j.

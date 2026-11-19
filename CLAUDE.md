@@ -14,7 +14,8 @@ explain and defend every decision in his interview with TechWolf on Friday
 2. Read ONLY the section of `PROJECT_PLAN.md` for that phase (section 9) plus the
    sections it references (e.g. section 4 graph model, section 5 API, section 6
    algorithms, section 7 benchmark). Do NOT re-read the whole plan.
-3. Work on one phase at a time. Phases 8-12 only start when Thomas says so.
+3. Work on one phase at a time, and only start a phase when Thomas says so.
+   Status: phases 0–10 done; see PROGRESS.md for Phase 11/12 and the optional Phase X.
 
 ## Working rules (summary of PROJECT_PLAN.md section 11)
 - NEVER run git write commands (add, commit, push, merge, rebase, reset, tag, config).
