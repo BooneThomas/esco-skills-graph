@@ -114,7 +114,16 @@ curl "http://localhost:8000/api/v1/skills/search?q=python"
 
 # Related skills: the skill URI must be URL-encoded; source = esco | cooccurrence | both
 curl "http://localhost:8000/api/v1/skills/http%3A%2F%2Fdata.europa.eu%2Fesco%2Fskill%2Fccd0a1d9-afda-43d9-b901-96344886e14d/related?source=both&depth=2&limit=10"
+
+# Search occupations
+curl "http://localhost:8000/api/v1/occupations/search?q=software%20developer"
+
+# Skill gap ("software developer", person knows Python)
+curl -X POST http://localhost:8000/api/v1/skill-gap -H "Content-Type: application/json" \
+  -d '{"occupationUri": "http://data.europa.eu/esco/occupation/f2b15a0e-e65a-438a-affb-29b9d50b77d1",
+       "currentSkillUris": ["http://data.europa.eu/esco/skill/ccd0a1d9-afda-43d9-b901-96344886e14d"]}'
 ```
+(In Windows PowerShell, send JSON from a file or use Swagger UI: PowerShell pipes can add a byte-order mark that breaks the JSON.)
 
 ---
 

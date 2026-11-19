@@ -450,7 +450,13 @@ Search occupations by name. Same structure as skill search.
 }
 ```
 
-**Error 404:** occupation not found, or one or more skill URIs not found.
+**Rules (Phase 4, ADR-007):**
+- `currentSkillUris` is optional (default `[]`), with max 500 items. Duplicates are counted once.
+- Current skills that the occupation does not require are ignored.
+- Percentages have 1 decimal and are **`null` when the total is 0**. Example: 182 occupations have no optional skills.
+
+**Error 404:** occupation not found, or one or more skill URIs not found (the detail lists the unknown URIs).
+**Error 422:** `occupationUri` missing or empty, `currentSkillUris` not a list or more than 500 items.
 
 #### 5.5 `POST /api/v1/learning-path`
 
@@ -637,6 +643,8 @@ Run A and B. Merge the results by URI:
 MATCH (o:Occupation {uri: $occupationUri})-[r:REQUIRES_SKILL]->(s:Skill)
 RETURN s.uri AS uri, s.preferredLabel AS preferredLabel, r.relationType AS relationType
 ```
+
+Before this query, the service checks that the occupation exists and that every current skill URI exists (one `UNWIND $uris ... MATCH` query). Unknown URIs give a 404 (ADR-007).
 
 The set comparison (covered vs missing) is done in Python, not Cypher. This is a deliberate choice: the logic is a simple set difference, and doing it in Python is clearer, easier to test, and avoids a complex Cypher query with `CASE WHEN ... IN [...]` on a list of URIs.
 

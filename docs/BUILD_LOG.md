@@ -561,3 +561,96 @@ Coverage after Phase 3: 91% (`skill_service.py` 98%, `routers/skills.py` 100%).
 
 5. **What happens if the depth is set to 10? Why do we limit it to 4?**
    → The API returns 422 before any query runs, because `depth` has `le=4`. In the service, a value outside 1–4 raises a `ValueError` before it is put into the query text. The reason for the limit: the number of paths can grow exponentially with depth (risk #4), and relatedness becomes meaningless after a few hops. On ESCO's sparse graph, depth 4 still takes ~12 ms, but the limit protects against denser data and makes the API predictable.
+
+---
+
+## Phase 4 — Backend API: Skill Gap
+
+### What Was Built
+- `backend/app/models/base.py`: `ApiModel` (camelCase JSON). It has its own file, so `skill.py` and `occupation.py` can import each other's models without a circular import.
+- `backend/app/models/occupation.py`: `OccupationBase`, `OccupationSummary` (with `iscoGroup`), `OccupationSearchResponse`.
+- `backend/app/models/skill.py`, extended with:
+  - `SkillGapRequest` (max 500 URIs)
+  - `SkillsByRelation`
+  - `CoverageStats` (percentages can be `null`)
+  - `SkillGapResponse`
+- `backend/app/services/occupation_service.py`: occupation search (full-text), lookup by URI, required skills.
+- `backend/app/services/gap_service.py`:
+  - existence check for the current skills;
+  - `partition_skills` (the set logic) and `percentage`;
+  - `compute_skill_gap` (orchestration).
+- `backend/app/services/errors.py`: `NotFoundError`.
+- Refactors, so the code is not duplicated:
+  - `build_fulltext_query` moved to `services/fulltext.py`, shared by skill and occupation search;
+  - the read helper moved to `app.database.read`, used by all services.
+- Routers:
+  - `routers/occupations.py`: `GET /api/v1/occupations/search`;
+  - `routers/skill_gap.py`: `POST /api/v1/skill-gap`.
+- Tests:
+  - `tests/fakes.py`: the shared FakeDriver. It can now also compute rows from the query parameters.
+  - `tests/test_gap_service.py`
+  - `tests/test_routers/test_skill_gap_router.py`
+  - `tests/integration/test_gap_integration.py`
+- `docs/decisions/ADR-007-gap-computation-python-vs-cypher.md`.
+
+### How It Works — `POST /api/v1/skill-gap`
+1. **Body validation.** FastAPI parses the JSON into `SkillGapRequest`. Both `occupationUri` (camelCase) and `occupation_uri` are accepted. A missing or empty occupation, a non-list or more than 500 URIs give a 422.
+2. **Occupation check.** `get_occupation_by_uri` runs a MATCH on the uri (an index lookup). If nothing is found, `NotFoundError` is raised and the router returns a 404.
+3. **Deduplication.** `list(dict.fromkeys(uris))` removes duplicate URIs and keeps their order (dicts keep insertion order).
+4. **Existence check.** One query `UNWIND $uris AS uri MATCH (s:Skill {uri: uri}) RETURN s.uri` checks the whole list. URIs that are not returned are unknown; the router returns a 404 that lists them.
+5. **Required skills.** One query returns `(uri, preferredLabel, relationType)` for every `REQUIRES_SKILL` relationship of the occupation, sorted by label.
+6. **Set logic in Python** (`partition_skills`): for every required skill, membership in `set(current)` decides covered or missing, under its relationType. Totals, counts and percentages follow from the list lengths.
+7. **Response.** The router returns `SkillGapResponse` as camelCase JSON.
+
+### Code Explained
+- **Why POST and not GET?** The input is a list of up to 500 URIs. In a query string that becomes very long, and every URI has to be URL-encoded. The request does not change server state; POST is used only to carry a body. This is a common, documented exception to "POST = create".
+- **Domain error vs HTTP error.** The services raise `NotFoundError`; only the router knows HTTP. That way Phase 5 can call `compute_skill_gap` directly, and the unit tests need no FastAPI.
+- **`percentage(covered, total)`** returns `round(100 * covered / total, 1)`, or `None` when `total == 0`. The `null` is a deliberate choice, explained in ADR-007.
+- **FakeDriver with a callable.** The existence query depends on its input, so the fake can map a keyword to a function `params -> rows`. That lets us test "only existing URIs come back" without Neo4j.
+
+### Results (real, ESCO v1.2.1)
+- **Data check before coding:** all 3,039 occupations have essential skills; **182 have no optional skills**. This led to the `null` percentage.
+- **"software developer"** (ISCO 2512) requires 24 essential and 84 optional skills.
+  - With 3 of its essential skills plus Python: 12.5% essential and 1.2% optional coverage.
+  - Covered optional: "Python (computer programming)".
+  - Python sent twice is counted once.
+- **Occupation without optional skills** ("rental service representative in other machinery, equipment and tangible goods"): `optionalTotal 0`, `optionalPercentage null`.
+- **Search:**
+  - `q=software dev`: software developer, cloud software developer, embedded systems software developer, …
+  - `q=software`: "software tester" and "software analyst" come first. With only the word "software", all matches score the same, and shorter labels win the tie.
+- **Errors:**
+  - unknown occupation → 404 `"Occupation with URI 'http://x/occ' not found"`;
+  - unknown skill → 404 `"Skill URI(s) not found: http://x/a"`;
+  - missing `occupationUri` → 422;
+  - `GET /skill-gap` → 405.
+- **Docker:** the rebuilt API container gives the same response via curl.
+
+### Problems Met and Solutions
+- **Circular import risk:** `SkillGapResponse` (in `skill.py`) needs `OccupationBase`, and `occupation.py` needed `ApiModel` from `skill.py`. Moving `ApiModel` to `models/base.py` solved it.
+- **PowerShell and JSON:** piping a JSON string to curl in Windows PowerShell 5.1 added a UTF-8 byte-order mark, which broke the request. This is not an API problem. The README now advises Swagger UI or a JSON file instead.
+
+### How to Run / Test
+```bash
+cd backend
+pytest tests/ -v                      # 69 passed with Neo4j; without: 57 passed, 12 skipped
+pytest tests/ --cov=app               # coverage 95%
+ruff check app/ tests/ && ruff format --check app/ tests/
+docker compose up -d --build api      # then try POST /api/v1/skill-gap in http://localhost:8000/docs
+```
+
+### Student Check — 5 Questions
+
+1. **Why is the skill gap endpoint POST instead of GET?**
+   → The input is a list of up to 500 skill URIs. In a URL that would be very long and full of `%2F` encodings, and URLs have practical length limits. A JSON body is cleaner and is validated by a Pydantic model. Nothing is created or changed on the server; POST is only the vehicle for the body.
+
+2. **Why do we compute the set difference in Python rather than Cypher?**
+   → Clarity and testability. Cypher fetches the required skills (at most 178 per occupation). Python does `required ∩ current` and `required − current` with a `set` in about 20 lines. Those lines are unit-tested without a database: no skills, all skills, extra skills, 0 optional. One big Cypher query would save a round trip, but would be hard to read and could only be tested against Neo4j (ADR-007).
+
+3. **What is the difference between essential and optional skills in ESCO?**
+   → Essential skills are always needed to do the occupation, whatever the context. Optional skills may be needed depending on the employer, sector or specialisation. For "software developer" that is 24 essential and 84 optional skills. 182 occupations have no optional skills at all.
+
+4. **How do you validate a list of URIs in the request body using Pydantic?**
+   → `current_skill_uris: list[str] = Field(default_factory=list, max_length=500)` in `SkillGapRequest`. Pydantic checks that the value is a list, that each element is a string, and that there are at most 500 elements; otherwise FastAPI answers 422. Pydantic cannot know whether a URI *exists*: that is checked against the database in the service (one `UNWIND` query).
+
+5. **What happens if a user sends a skill URI that doesn't exist in the database?**
+   → The service finds it in the existence check and raises `NotFoundError`. The router returns a 404 with `{"detail": "Skill URI(s) not found: <uri>", "status_code": 404}`. We do not ignore it silently, because a typo would then make the person look less skilled without any warning (ADR-007).

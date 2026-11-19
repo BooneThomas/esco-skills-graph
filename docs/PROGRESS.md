@@ -52,14 +52,16 @@
 - [x] Write API tests (`test_routers/test_skills_router.py`)
 - [x] Integration tests against real Neo4j, skipped when unavailable (`tests/integration/`)
 
-## Phase 4: Backend API — Skill Gap
-- [ ] Create Pydantic models for occupations and skill gap
-- [ ] Create `occupation_service.py`
-- [ ] Create `gap_service.py`
-- [ ] Create `occupations` router
-- [ ] Create `skill_gap` router
-- [ ] Register routers
-- [ ] Write tests
+## Phase 4: Backend API — Skill Gap ✅
+- [x] Create Pydantic models for occupations and skill gap (+ shared `models/base.py`)
+- [x] Create `occupation_service.py`
+- [x] Create `gap_service.py` (+ `services/errors.py`, shared `services/fulltext.py`, `database.read`)
+- [x] Create `occupations` router
+- [x] Create `skill_gap` router
+- [x] Register routers
+- [x] Write tests (unit, API, integration; shared `tests/fakes.py`)
+- [x] ADR-007 (Python set logic, validation, null percentage)
+- [x] Manual test against Docker API (curl)
 
 ## Phase 5: Backend API — Learning Path
 - [ ] Create `path_service.py`

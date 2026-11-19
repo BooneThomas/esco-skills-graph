@@ -132,3 +132,19 @@ The query language of full-text indexes: `*` (prefix), `AND`/`OR`, `+`, `-`, `".
 
 ## Integration test
 A test that uses real components together, e.g. the service with a real Neo4j database. It is slower than a unit test (which replaces the database with a fake), but proves that the Cypher works on the real data. Our integration tests are skipped automatically when Neo4j is not running, e.g. in CI.
+
+## Request body
+Data sent with the request itself (here as JSON), instead of in the URL. `POST /api/v1/skill-gap` receives `{"occupationUri": ..., "currentSkillUris": [...]}`. FastAPI validates it against a Pydantic model (`SkillGapRequest`) and returns 422 if it does not match.
+
+## HTTP status codes (used in this API)
+- `200 OK`: success.
+- `404 Not Found`: the requested occupation or skill does not exist.
+- `405 Method Not Allowed`: wrong method, e.g. `GET` on `/skill-gap`.
+- `422 Unprocessable Entity`: the input fails validation, e.g. `depth=5` or a missing `occupationUri`.
+- `500 Internal Server Error`: a bug or a database failure.
+
+## Set difference / intersection
+Operations on sets. Intersection A ∩ B: elements in both sets. Difference A − B: elements in A that are not in B. The skill gap is exactly this: covered = required ∩ current, missing = required − current. Python's `set` makes membership checks O(1).
+
+## Domain error
+An exception that describes a problem in terms of the application, not of HTTP. Example: `NotFoundError("Occupation ... not found")`. Services raise it and the router translates it into a 404, so the services do not depend on FastAPI and can be reused and tested on their own.
