@@ -1518,3 +1518,14 @@ docker compose down && docker compose up -d    # data stays (named volumes); `do
    → The `.env` file is shared: Docker Compose, the host scripts and the API all read it, so it contains keys the API does not know. With the default `forbid`, the API settings refused such a file and crashed. Ignoring unknown keys is safe, because every setting the API *does* use is still typed and validated. A typo in a known key's *value* still fails. The only risk: a misspelled key *name* is now silently ignored.
 3. **The API no longer waits for PostgreSQL. What did you verify?**
    → The API container has no `POSTGRES_*` variables any more. With PostgreSQL stopped, the API was recreated and started, Compose did not start PostgreSQL, and `/api/v1/health` answered 200. PostgreSQL stays in `docker-compose.yml` for the benchmark scripts, and `run_benchmark.py --quick` still passed 15/15.
+
+### Problem Met After the Push: CI Red on `test_config.py`
+- **Symptom (GitHub Actions):** `test_settings_accept_the_env_example` failed with `('neo4j', 'testpassword') != ('neo4j', 'skillsgraph')`. The rest: 124 passed, 16 skipped.
+- **Cause:** pydantic-settings gives **real environment variables precedence over the `.env` file**, which is the intended behaviour, because that is how Docker Compose configures the API. The CI job sets `NEO4J_AUTH=neo4j/testpassword` for its test Neo4j, so that value won over the `.env` copy the test loaded. Locally the variable was not set, so the test passed.
+- **Why it was missed:** before the push, the CI install was simulated in a clean virtual environment, but **without CI's environment variables**. In Phase 7 the CI environment had been simulated completely; this time not.
+- **Fix (test only, no app change):** the test removes, with `monkeypatch.delenv`, every environment variable that matches a `Settings` field, so it really tests the file.
+- **Verified:**
+  - with CI's four variables set: **125 passed, 16 skipped**, coverage 97.40%;
+  - without them: 141 passed;
+  - a real `NEO4J_AUTH` still overrides `.env`.
+- **Lesson:** simulate CI with its environment variables, not only its install command.

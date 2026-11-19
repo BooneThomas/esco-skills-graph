@@ -294,7 +294,7 @@ Starten: python scripts/demo_setup.py = docker compose up -d --build → wachten
 - Koud: PostgreSQL sneller in 15 van de 15.
 - In de A/B-sessie (Phase 7) had PostgreSQL maar 52–66% van zijn Phase 6-tijd nodig. Daarom vergelijk ik absolute tijden alleen binnen één sessie.
 - Coverage 97%; CI faalt onder 80%.
-- CI: verwacht 125 passed, 16 skipped (de ESCO-tests). Controleer het getal in Actions na de push.
+- CI: 125 passed, 16 skipped (de ESCO-tests), lokaal nagebootst met de omgevingsvariabelen van CI.
 
 ---
 
