@@ -85,3 +85,38 @@ class SkillGapResponse(ApiModel):
     covered_skills: SkillsByRelation
     missing_skills: SkillsByRelation
     coverage: CoverageStats
+
+
+# --- Learning path (PROJECT_PLAN section 5.5 and 6.3, ADR-008) --------------------------
+# Same input as the skill gap: target occupation + the person's current skills.
+LearningPathRequest = SkillGapRequest
+
+
+class ProximitySource(str, Enum):
+    """How a missing skill is connected to the person's current skills (tiers)."""
+
+    ESCO = "esco"  # tier 1: RELATED_TO path of at most 2 hops
+    COOCCURRENCE = "cooccurrence"  # tier 2: shared occupations (Jaccard)
+    NONE = "none"  # tier 3: no connection found
+
+
+class Proximity(ApiModel):
+    source: ProximitySource
+    hops: int | None = None  # esco only
+    jaccard: float | None = None  # cooccurrence only
+    shared_occupations: int | None = None  # cooccurrence only
+
+
+class LearningPathItem(ApiModel):
+    rank: int
+    skill: SkillBase
+    relation_type: str  # essential / optional
+    proximity: Proximity
+    closest_current_skill: SkillBase | None  # null when proximity.source is "none"
+    reason: str
+
+
+class LearningPathResponse(ApiModel):
+    occupation: OccupationBase
+    learning_path: list[LearningPathItem]
+    count: int
