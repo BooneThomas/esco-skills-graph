@@ -21,7 +21,8 @@ services:
   # Neo4j — graph database
   # ---------------------------------------------------------------------------
   neo4j:
-    image: neo4j:5-community
+    # Pinned (Phase 7): the benchmark and all docs were measured on 5.26.33.
+    image: neo4j:5.26.33-community
     container_name: skills-neo4j
     ports:
       - "7474:7474"   # HTTP browser UI: http://localhost:7474
@@ -44,6 +45,28 @@ services:
       timeout: 10s
       retries: 10
       start_period: 30s
+
+  # ---------------------------------------------------------------------------
+  # Neo4j for tests (profile "test": NOT started by a plain `docker compose up`)
+  # Holds only the small hand-made fixture graph of tests/graph_fixture/.
+  # Start: docker compose --profile test up -d neo4j-test   (Bolt on port 7688)
+  # No named volume: the data is throw-away; the tests reload it every run.
+  # ---------------------------------------------------------------------------
+  neo4j-test:
+    image: neo4j:5.26.33-community
+    container_name: skills-neo4j-test
+    profiles: ["test"]
+    ports:
+      - "7688:7687"
+    environment:
+      NEO4J_AUTH: neo4j/testpassword
+      NEO4J_server_memory_heap_max__size: 512m
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:7474 || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 20s
 
   # ---------------------------------------------------------------------------
   # PostgreSQL — benchmark baseline

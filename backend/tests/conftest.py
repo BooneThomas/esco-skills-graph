@@ -3,8 +3,12 @@ Shared pytest fixtures.
 
 - `client`: a TestClient whose Neo4j driver dependency is replaced by a dummy object.
   Router tests replace the service functions as well, so no database is needed.
-- `neo4j_driver`: a real driver for integration tests. If Neo4j is not reachable
-  (e.g. in CI), every test that uses it is SKIPPED instead of failing.
+- `neo4j_driver`: a real driver to the database with the full ESCO import, for the
+  tests in tests/integration/. If Neo4j is not reachable or does not hold the ESCO
+  data (e.g. in CI), every test that uses it is SKIPPED instead of failing.
+
+The small hand-made fixture graph has its own fixtures in tests/graph_fixture/
+(ADR-010).
 """
 
 import os
@@ -17,6 +21,8 @@ from neo4j.exceptions import Neo4jError, ServiceUnavailable
 
 from app.database import get_driver
 from app.main import app
+
+ESCO_MIN_SKILLS = 13_000  # ESCO v1.2.1 has 13,939 skills
 
 
 @pytest.fixture
@@ -38,8 +44,9 @@ def neo4j_driver() -> Iterator[Driver]:
     except (ServiceUnavailable, Neo4jError, OSError) as exc:
         driver.close()
         pytest.skip(f"Neo4j not available for integration tests: {exc}")
-    if imported == 0:
+    if imported < ESCO_MIN_SKILLS:
+        # Empty, or the small fixture graph (e.g. the Neo4j service container in CI).
         driver.close()
-        pytest.skip("Neo4j is running but the ESCO data is not imported")
+        pytest.skip(f"Neo4j has {imported} skills: the ESCO data is not imported")
     yield driver
     driver.close()
