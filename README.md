@@ -123,6 +123,8 @@ curl -X POST http://localhost:8000/api/v1/skill-gap -H "Content-Type: applicatio
   -d '{"occupationUri": "http://data.europa.eu/esco/occupation/f2b15a0e-e65a-438a-affb-29b9d50b77d1",
        "currentSkillUris": ["http://data.europa.eu/esco/skill/ccd0a1d9-afda-43d9-b901-96344886e14d"]}'
 ```
+Learning path: same body, `POST http://localhost:8000/api/v1/learning-path`. It returns the missing skills ranked (essential first, then ESCO-close, then co-occurring, then the rest), each with a `reason`.
+
 (In Windows PowerShell, send JSON from a file or use Swagger UI: PowerShell pipes can add a byte-order mark that breaks the JSON.)
 
 ---

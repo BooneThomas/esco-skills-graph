@@ -63,12 +63,14 @@
 - [x] ADR-007 (Python set logic, validation, null percentage)
 - [x] Manual test against Docker API (curl)
 
-## Phase 5: Backend API — Learning Path
-- [ ] Create `path_service.py`
-- [ ] Create `learning_path` router
-- [ ] Handle edge cases (disconnected skills, empty input)
-- [ ] Register router
-- [ ] Write tests
+## Phase 5: Backend API — Learning Path ✅
+- [x] Create `path_service.py` (tiers: ESCO ≤ 2 hops → co-occurrence → none; 2 batched queries)
+- [x] Create `learning_path` router
+- [x] Handle edge cases (disconnected skills → "none", empty current skills, no missing skills)
+- [x] Register router
+- [x] Write tests (unit, API, integration)
+- [x] ADR-008 (proximity tiers and batching)
+- [x] Manual test against Docker API (curl) + timing of the largest occupation
 
 ## Phase 6: PostgreSQL Benchmark
 - [ ] Create `scripts/import_postgres.py`

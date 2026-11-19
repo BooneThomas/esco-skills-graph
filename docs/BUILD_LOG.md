@@ -654,3 +654,101 @@ docker compose up -d --build api      # then try POST /api/v1/skill-gap in http:
 
 5. **What happens if a user sends a skill URI that doesn't exist in the database?**
    → The service finds it in the existence check and raises `NotFoundError`. The router returns a 404 with `{"detail": "Skill URI(s) not found: <uri>", "status_code": 404}`. We do not ignore it silently, because a typo would then make the person look less skilled without any warning (ADR-007).
+
+---
+
+## Phase 5 — Backend API: Learning Path
+
+### What Was Built
+- `backend/app/models/skill.py`, extended with:
+  - `LearningPathRequest` (= `SkillGapRequest`)
+  - `ProximitySource` (`esco`, `cooccurrence`, `none`)
+  - `Proximity`
+  - `LearningPathItem`
+  - `LearningPathResponse` (with `count`)
+- `backend/app/services/path_service.py`:
+  - tier-1 and tier-2 queries (batched);
+  - `best_per_missing`, `make_item`, `sort_key`, `rank`;
+  - `compute_learning_path`.
+- `backend/app/routers/learning_path.py`: `POST /api/v1/learning-path`.
+- Tests:
+  - `tests/test_path_service.py` (unit)
+  - `tests/test_routers/test_learning_path_router.py` (API)
+  - `tests/integration/test_path_integration.py`
+- `docs/decisions/ADR-008-proximity-metric.md`.
+- `PROJECT_PLAN.md`:
+  - section 6.3: batched queries, reason texts, complexity with measurements;
+  - section 5.5: `sharedOccupations`, `count`;
+  - Phase 5 student questions adapted (no `shortestPath`).
+
+### How It Works — `POST /api/v1/learning-path`
+1. **Skill gap first.** `compute_skill_gap` (Phase 4) is reused. It validates the occupation and the skill URIs (404 if unknown) and gives the missing skills per relationType.
+2. **No current skills or nothing missing?** Then no proximity query runs:
+   - every missing skill gets `source: "none"`, with the reason "no current skills given…";
+   - or the path is simply empty.
+3. **Tier 1 (ESCO), one query for all missing skills:**
+   - `UNWIND $missingUris` with `MATCH path = (missing)-[:RELATED_TO*1..2]-(current) WHERE current.uri IN $currentUris`, returning `min(length(path))` per (missing, current) pair.
+   - `best_per_missing` keeps, per missing skill, the current skill with the fewest hops (label as tie-breaker).
+4. **Tier 2 (co-occurrence), only for the missing skills that tier 1 did not place:** the ADR-004 Jaccard query restricted to the current skills. `best_per_missing` keeps the highest Jaccard (then most shared occupations, then label).
+5. **Items.** `make_item` fills in `proximity`, `closestCurrentSkill` and a readable `reason`, using the ESCO result if there is one, otherwise co-occurrence, otherwise none.
+6. **Ranking.** `sort_key` = (essential 0 / optional 1, tier 0/1/2, hops or −Jaccard, label). After sorting, `rank` numbers the items from 1.
+
+### Code Explained
+- **Why `*1..2` with `min(length(path))` and no `shortestPath`?** With a maximum of 2 hops on a sparse graph, enumerating all paths is cheap. `min(length(path))` per (missing, current) pair is then exactly the shortest distance. It is the same pattern as "related skills" (one concept less to explain), and it needs no subquery syntax that differs between Neo4j 5 versions. We run Neo4j 5.26.33 (checked with `dbms.components()`), but the Docker tag `5-community` is not pinned.
+- **Batching.** Both queries receive the whole list (`UNWIND $missingUris`), so the number of queries does not depend on M. The plan's first sketch used one `shortestPath` query per missing skill: for the largest occupation that is up to 356 round trips.
+- **`-r["jaccard"]` in the sort key.** Python sorts ascending. Negating the Jaccard puts the highest similarity first, without a separate `reverse=True` that would also reverse the other criteria.
+- **`model_copy(update={"rank": i})`.** Pydantic models are treated as values: a copy with the rank filled in, instead of mutating the item while it is being sorted.
+
+### Results (real, ESCO v1.2.1, local Docker, warm)
+- **Profile:** Python, JavaScript, SQL and "computer programming" → target "software developer" (24 essential + 84 optional).
+  - 104 missing skills in **229 ms**.
+
+  | | ESCO | co-occurrence | none |
+  |---|---|---|---|
+  | Essential | 0 | 12 | 11 |
+  | Optional | 13 | 56 | 12 |
+
+  - Top 3: "utilise computer-aided software engineering tools" (co-occurrence with computer programming, Jaccard 0.328), "ICT debugging tools" (with JavaScript, 0.323), "use an application-specific interface" (with Python, 0.306).
+  - Honest observation: **no essential skill is within 2 ESCO hops** of this profile. Without co-occurrence (option A), 23 of the 23 essential skills would have had no proximity at all.
+- **Profile with only Python:**
+  - Rank 1 is "computer programming", 2 hops from Python via ESCO relations.
+  - Ranks 2–3 come from co-occurrence.
+- **Empty profile:** all 108 skills get "none", essential first and then alphabetical (26 ms). No proximity queries run.
+- **Largest occupation** ("specialised doctor", 178 skills), profile of the 10 most generic skills that it does not require:
+  - **228 ms**.
+  - All 178 skills get "none": generic skills have a low Jaccard with everything (ADR-004) and few ESCO relations. This is documented in ADR-008 as a limitation.
+- **Docker:** the rebuilt API gives the same ranking via curl.
+
+### Problems Met and Solutions
+- **Misleading reason with an empty profile:** the first version said "no … co-occurrence with your current skills" while there were none. There is now a separate reason: "no current skills given, so no proximity can be computed".
+
+### How to Run / Test
+```bash
+cd backend
+pytest tests/ -v                      # 85 passed with Neo4j; without: 69 passed, 16 skipped
+pytest tests/ --cov=app               # coverage 96% (path_service.py 100%)
+ruff check app/ tests/ && ruff format --check app/ tests/
+docker compose up -d --build api      # then POST /api/v1/learning-path in http://localhost:8000/docs
+```
+
+### Student Check — 5 Questions
+
+1. **How do we find the closest current skill for every missing skill in only two queries, and why is `min(length(path))` over `*1..2` enough (no `shortestPath`)?**
+   → `UNWIND $missingUris` turns the list into rows, and each row matches the paths of 1–2 RELATED_TO hops (both directions) that end in one of the current skills. `min(length(path))` per (missing, current) pair is the shortest distance, because with a maximum of 2 hops all paths can be enumerated cheaply on the sparse graph. Python then keeps the best current skill per missing skill. Tier 2 does the same with the Jaccard query, only for the skills that tier 1 did not place.
+
+2. **What is the cost of the learning path, in number of queries and in graph work, for M missing skills and C current skills?**
+   → Queries: always 3 for the skill gap plus at most 2 for proximity, whatever M or C. Graph work:
+   - Tier 1 explores at most 2 hops around each of the M skills; the ESCO graph is sparse (median degree about 1–2).
+   - Tier 2 walks, per missing skill, its occupations and their skills, and keeps only the C current ones.
+   - Python then sorts M items: O(M log M).
+
+   Measured: 104 missing skills in 229 ms, and 178 in 228 ms.
+
+3. **Why do we prioritise essential skills over optional skills in the learning path?**
+   → Without its essential skills you cannot do the occupation; optional skills depend on the employer or specialisation. That is why the ranking first sorts on essential/optional, and only then on proximity. An essential skill with no connection still comes before an optional skill that is 1 hop away. That is intended, and documented in ADR-008.
+
+4. **Why are ESCO paths (≤ 2 hops) ranked before co-occurrence, and why are hops and Jaccard never compared directly?**
+   → An ESCO relation is an explicit statement by experts that the skills belong together; co-occurrence is a statistical signal ("used in the same jobs"). After 2 hops the ESCO link becomes indirect, so longer paths are not used. Hops (fewer = closer) and Jaccard (0–1, higher = closer) are different units. Comparing them would need an arbitrary weight. Tiers avoid that: the source decides the tier, and each score only orders items within its own tier.
+
+5. **What are the limitations of using graph proximity as a proxy for "learning difficulty"?**
+   → Graph closeness says nothing about how hard a skill is, how long it takes to learn, or what has to be learned first. The ranking is a flat list, not a prerequisite order. It depends entirely on the ESCO data (sparse relations) and on the co-occurrence thresholds. Generic skills give no proximity at all: a profile of only generic skills gets "none" for everything. It is a heuristic for "where to start", not a curriculum.

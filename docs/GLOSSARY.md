@@ -148,3 +148,15 @@ Operations on sets. Intersection A âˆ© B: elements in both sets. Difference A âˆ
 
 ## Domain error
 An exception that describes a problem in terms of the application, not of HTTP. Example: `NotFoundError("Occupation ... not found")`. Services raise it and the router translates it into a 404, so the services do not depend on FastAPI and can be reused and tested on their own.
+
+## Heuristic
+A practical rule that gives a good-enough answer without proof that it is optimal. The learning path ranking is a heuristic: "learn first what is closest to what you know". Being close in the graph does not guarantee that a skill is easier to learn.
+
+## Tiered ranking
+Sorting by a fixed sequence of criteria, where a later criterion only breaks ties of the earlier ones. The learning path sorts by essential/optional, then tier (esco, cooccurrence, none), then the score within the tier, then the label. That way, scores in different units (hops vs Jaccard) are never compared with each other.
+
+## Deterministic
+The same input always gives the same output. The learning path ends every sort with the label as tie-breaker, so two requests with the same skills give an identical ranking. That makes it testable and predictable for the user.
+
+## Batching (queries)
+Sending the work for many items in one query instead of one query per item. The learning path asks the proximity of all missing skills in one `UNWIND $missingUris` query (plus one for tier 2) instead of up to 2 queries per skill. That means fewer network round trips and lets the database plan the work once.

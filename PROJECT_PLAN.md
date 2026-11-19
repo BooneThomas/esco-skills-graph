@@ -479,7 +479,7 @@ Search occupations by name. Same structure as skill search.
         "preferredLabel": "software testing"
       },
       "relationType": "essential",
-      "proximity": {"source": "esco", "hops": 1, "jaccard": null},
+      "proximity": {"source": "esco", "hops": 1, "jaccard": null, "sharedOccupations": null},
       "closestCurrentSkill": {
         "uri": "http://data.europa.eu/esco/skill/aaa",
         "preferredLabel": "Python programming"
@@ -493,14 +493,15 @@ Search occupations by name. Same structure as skill search.
         "preferredLabel": "agile development"
       },
       "relationType": "optional",
-      "proximity": {"source": "cooccurrence", "hops": null, "jaccard": 0.34},
+      "proximity": {"source": "cooccurrence", "hops": null, "jaccard": 0.34, "sharedOccupations": 5},
       "closestCurrentSkill": {
         "uri": "http://data.europa.eu/esco/skill/bbb",
         "preferredLabel": "software design"
       },
-      "reason": "often required together with 'software design' (Jaccard 0.34)"
+      "reason": "often required together with 'software design' (Jaccard 0.34, 5 shared occupations)"
     }
-  ]
+  ],
+  "count": 2
 }
 ```
 (Illustrative example: real values come from Phase 5. `proximity.source` is `esco`, `cooccurrence` or `none`; see section 6.3 for the priority order.)
@@ -669,30 +670,40 @@ The set comparison (covered vs missing) is done in Python, not Cypher. This is a
 - After 2 hops on a sparse, curated graph, the link becomes indirect. A strong co-occurrence (the same jobs need both) is then more informative, so 3–4 hop ESCO paths are not used here.
 - Essential first, because an occupation cannot be done without its essential skills.
 
-**Cypher (one query per missing skill):**
+**Cypher (two batched queries for ALL missing skills, ADR-008):**
 ```cypher
-// Tier 1: shortest ESCO path (<= 2 hops) to any current skill
-MATCH (missing:Skill {uri: $missingUri})
-UNWIND $currentUris AS currentUri
-MATCH (current:Skill {uri: currentUri})
-MATCH path = shortestPath((missing)-[:RELATED_TO*..2]-(current))
-RETURN current.uri, current.preferredLabel, length(path) AS hops
-ORDER BY hops, current.preferredLabel LIMIT 1
+// Tier 1: closest current skill via ESCO, at most 2 hops (no arrow = both directions)
+UNWIND $missingUris AS missingUri
+MATCH path = (missing:Skill {uri: missingUri})-[:RELATED_TO*1..2]-(current:Skill)
+WHERE current.uri IN $currentUris
+RETURN missing.uri AS missingUri, current.uri AS currentUri,
+       current.preferredLabel AS currentLabel, min(length(path)) AS hops
 
-// Tier 2 (only if tier 1 is empty): best co-occurrence with a current skill
-MATCH (missing:Skill {uri: $missingUri})<-[:REQUIRES_SKILL]-(:Occupation)-[:REQUIRES_SKILL]->(current:Skill)
+// Tier 2 (only for missing skills without a tier-1 result): co-occurrence with a current skill
+UNWIND $missingUris AS missingUri
+MATCH (missing:Skill {uri: missingUri})<-[:REQUIRES_SKILL]-(:Occupation)-[:REQUIRES_SKILL]->(current:Skill)
 WHERE current.uri IN $currentUris
 WITH missing, current, count(*) AS shared
 WHERE shared >= 2
-WITH current, shared,
+WITH missing, current, shared,
      toFloat(shared) / (COUNT { (missing)<-[:REQUIRES_SKILL]-() }
                         + COUNT { (current)<-[:REQUIRES_SKILL]-() } - shared) AS jaccard
 WHERE jaccard >= 0.2
-RETURN current.uri, current.preferredLabel, jaccard
-ORDER BY jaccard DESC, current.preferredLabel LIMIT 1
+RETURN missing.uri AS missingUri, current.uri AS currentUri,
+       current.preferredLabel AS currentLabel, shared, jaccard
 ```
+Both queries return every (missing, current) pair that qualifies. Python keeps the best pair per missing skill (fewest hops, or highest Jaccard; label as tie-breaker) and then sorts all items with the ranking above.
 
-**Complexity:** at most 2 queries per missing skill, so O(M) queries (M < 200 for every occupation: max 178 skills). The tier-1 query is bounded by 2 hops. The tier-2 query is bounded by the missing skill's occupations.
+**Reasons shown to the user:**
+- "1 hop from 'X' via ESCO relation"
+- "often required together with 'X' (Jaccard 0.31, 19 shared occupations)"
+- "no ESCO relation (max 2 hops) or co-occurrence with your current skills"
+- "no current skills given, so no proximity can be computed" (when the list of current skills is empty)
+
+**Complexity:**
+- Always at most 2 proximity queries (plus the 3 skill-gap queries), whatever the number of missing skills M (at most 178).
+- Tier 1 expands at most 2 hops per missing skill on the sparse ESCO graph. Tier 2 is bounded by the occupations of each missing skill.
+- Measured, warm, local Docker: 104 missing skills in 229 ms; the largest occupation (178 skills) in 228 ms.
 
 **Limitations:**
 - Proximity is a heuristic. Being close in the graph does not guarantee that a skill is easier to learn.
@@ -1274,8 +1285,8 @@ esco-skills-graph/
 - `ADR-008-proximity-metric.md`: tiered proximity (ESCO <= 2 hops, then co-occurrence), alternatives, limitations
 
 **Questions the student must be able to answer after this phase:**
-1. How does `shortestPath` work in Cypher? What algorithm does Neo4j use internally?
-2. What is the time complexity of finding shortest paths for M missing skills × C current skills?
+1. How do we find the closest current skill for every missing skill in only two queries, and why is `min(length(path))` over `*1..2` enough here (no `shortestPath` needed)?
+2. What is the cost of the learning path in number of queries and in graph work, for M missing skills and C current skills?
 3. Why do we prioritise essential skills over optional skills in the learning path?
 4. Why are ESCO paths (<= 2 hops) ranked before co-occurrence, and why are hops and Jaccard never compared directly?
 5. What are the limitations of using hop count as a proxy for "learning difficulty"?
