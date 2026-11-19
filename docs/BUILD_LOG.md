@@ -252,3 +252,184 @@ ruff check --config backend/pyproject.toml scripts/
 
 5. **What are the licence requirements for using this data?**
    → Free reuse under Commission Decision 2011/833/EU, including commercial use, on condition that the source is acknowledged ("This service uses the ESCO classification of the European Commission.") and that any modification of the data is indicated.
+
+---
+
+## Phase 2 — Graph Modelling & Neo4j Import
+
+### Decisions Made at the Start of This Phase
+- **Student's choice after Phase 1: option D, simple form.**
+  - ESCO skill-skill relations are imported with their real direction, as `RELATED_TO {relationType}`.
+  - Co-occurrence over shared occupations is a second relatedness source. It is computed at query time and not stored.
+  - The API gets `source=esco|cooccurrence|both`. The learning path uses both, with a fixed priority.
+- **ADR-003:** version v1.2.1 confirmed by the student.
+- **ADR-004:** co-occurrence with Jaccard ≥ 0.2 and ≥ 2 shared occupations. The thresholds come from the data.
+- **ADR-005:** RELATED_TO keeps ESCO's direction; relatedness queries ignore the direction.
+- **ADR-006:** Python driver with `UNWIND` batches of 1,000, `MERGE` on `uri`, fail loudly.
+- **ADR renumbering:** the plan's later ADRs moved up by one (gap computation = ADR-007 … React = ADR-012), because ADR-004 is now co-occurrence.
+
+### What Was Built
+- `scripts/analyse_cooccurrence.py`: computes the co-occurrence distributions and the threshold grid. Report goes to `data/cooccurrence_report.txt` (gitignored).
+- `scripts/import_neo4j.py`: idempotent import of 4 node labels and 4 relationship types.
+- `scripts/verify_import.py`: 24 PASS/FAIL checks against the CSVs, plus sanity queries.
+- `PROJECT_PLAN.md`:
+  - section 4 (model, decisions, example queries, real counts);
+  - section 5.3 (`source` parameter) and 5.5 (proximity object);
+  - section 6.1 and 6.3 rewritten;
+  - phase tasks for Phases 3 and 5;
+  - risk #5 marked as resolved;
+  - CI for `scripts/` added to Phase 7.
+- `README.md`: real file names (`*_en.csv`) and the import commands.
+
+### How It Works
+
+**Co-occurrence analysis** (`analyse_cooccurrence.py`)
+1. Builds two maps from `occupationSkillRelations_en.csv`: occupation → set of skills, and skill → set of occupations.
+2. For each skill, it counts how often every other skill appears in the same occupations (a `Counter` over the skills of its occupations). This is exactly the Cypher pattern `(s)<-[:REQUIRES_SKILL]-(o)-[:REQUIRES_SKILL]->(other)`.
+3. Jaccard = shared / (|O(a)| + |O(b)| − shared).
+4. For each candidate threshold pair (minShared × minJaccard), it records how many skills get at least one result and how long the lists are.
+5. It prints samples that compare ranking by raw count with ranking by Jaccard. Runs in about 7 s.
+
+**Import** (`import_neo4j.py`)
+1. `verify_files()` from Phase 1 checks that the files and columns are present.
+2. `connect()` reads `NEO4J_URI_LOCAL` / `NEO4J_AUTH` (defaults from `.env.example`). `verify_connectivity()` fails fast if Neo4j is down.
+3. **Schema:** 4 uniqueness constraints and 2 full-text indexes, all with `IF NOT EXISTS`, so a re-run is harmless.
+4. **Nodes:**
+   - Each CSV is read with `csv.DictReader`.
+   - `dedupe_by_uri()` keeps the row with the latest `modifiedDate`.
+   - `clean()` turns `''` into `None`.
+   - Rows go in batches of 1,000 to `UNWIND $rows AS row MERGE (n:Label {uri: row.uri}) SET n += row`.
+5. **Relationships:**
+   - Each query matches both endpoints by uri (an index lookup through the constraint), then runs `MERGE (a)-[r:TYPE]->(b)`.
+   - `SET r.relationType` follows where the relationship has one.
+   - The hierarchy files contain mixed node types, so their rows are grouped per (start label, end label). Labels come from a fixed whitelist, because Cypher cannot take labels as parameters.
+6. **Directions:**
+   - `REQUIRES_SKILL`: occupation → skill.
+   - `RELATED_TO`: original → related, as in ESCO.
+   - `BROADER_THAN`: broad → narrow, so the CSV's `broaderUri` is the start node.
+   - `PART_OF`: narrow → broad.
+7. Prints timings per step and the final counts.
+
+**Verification** (`verify_import.py`)
+- Reuses the import's own loader functions to compute the expected counts. Expected relationship counts are the distinct (from, to) pairs.
+- Checks constraints, indexes, duplicate relationships, empty-string properties, `relationType` values, and RELATED_TO direction. For the direction check it takes a CSV edge whose reverse is not in the CSV, and asserts forward = 1 and backward = 0.
+- **Cross-check:** the co-occurrence Cypher query must give the same top result for "Python (computer programming)" as the Python analysis (C++, 46 shared, Jaccard 0.920). Two independent implementations agree.
+
+### Key Files
+- `scripts/analyse_cooccurrence.py`
+- `scripts/import_neo4j.py`
+- `scripts/verify_import.py`
+- `docs/decisions/ADR-004-cooccurrence-relatedness.md`
+- `docs/decisions/ADR-005-relationship-direction.md`
+- `docs/decisions/ADR-006-import-strategy.md`
+
+### Code Explained
+- **`SET n += row`** copies all keys of the row map onto the node. Keys whose value is `None` are removed or not set. That is why the empty `skillType` of 5 skills becomes a missing property, not `''`.
+- **`session.execute_write(lambda tx, b=batch: ...)`** runs one batch as a managed transaction. The driver retries it automatically on transient errors (e.g. a deadlock). The `b=batch` default argument binds the current batch to the lambda. Without it, every lambda would see the loop variable's last value (a classic Python closure trap, flagged by ruff rule B023).
+- **`COUNT { (s)<-[:REQUIRES_SKILL]-() }`** is a Neo4j 5 count subquery. It returns the number of occupations of a skill. Neo4j can answer it from the node's relationship degree, without reading the relationships.
+- **`count(*) AS shared` after the two-hop match:** each occupation produces exactly one path from s to other, so the row count equals the number of shared occupations. This holds because each (occupation, skill) pair has exactly one relationship (verified: 0 duplicates).
+
+### Co-occurrence Analysis — Real Distribution
+- Occupations per skill: min 1, p25 2, median 4, p75 9, p90 20, p99 104, max 340.
+- Most generic skills:
+
+  | Skill | Occupations |
+  |---|---|
+  | use different communication channels | 340 |
+  | create solutions to problems | 339 |
+  | manage staff | 334 |
+  | keep records of work progress | 321 |
+  | manage budgets | 319 |
+  | have computer literacy | 318 |
+
+- 1,369,202 skill pairs share at least one occupation. Shared occupations per pair:
+
+  | Shared | Pairs |
+  |---|---|
+  | 1 | 854,027 |
+  | 2 | 249,228 |
+  | 3 | 100,939 |
+  | 4–5 | 81,170 |
+  | 6–10 | 51,823 |
+  | >10 | 32,015 |
+
+- Jaccard per pair:
+
+  | Jaccard | Pairs |
+  |---|---|
+  | 0.0–0.1 | 1,048,280 |
+  | 0.1–0.2 | 177,421 |
+  | 0.2–0.3 | 71,389 |
+  | 0.3–0.4 | 28,529 |
+  | 0.4–0.5 | 9,504 |
+  | 0.5–0.6 | 16,980 |
+  | 0.6–0.7 | 4,947 |
+  | 0.7–0.8 | 1,606 |
+  | 0.8–0.9 | 1,309 |
+  | 0.9–1.0 | 9,237 |
+
+- Threshold grid (extract; full table in ADR-004): minShared 2 + minJaccard 0.2 gives 9,890 skills (71.0%) at least one co-occurring skill, with median 13, p90 38 and max 87.
+- Chosen: **shared ≥ 2 and Jaccard ≥ 0.2**. The reasoning is in ADR-004.
+
+### Import Results (real)
+
+| Step | Rows | First run |
+|---|---|---|
+| Occupation | 3,039 | 2.9 s |
+| Skill | 13,939 | 2.3 s |
+| ISCOGroup | 619 | 0.2 s |
+| SkillGroup | 640 | 0.2 s |
+| (Occupation)-[:REQUIRES_SKILL]->(Skill) | 126,051 | 11.4 s |
+| (Skill)-[:RELATED_TO]->(Skill) | 5,818 | 0.6 s |
+| (Skill)-[:BROADER_THAN]->(Skill) | 6,460 | 0.6 s |
+| (SkillGroup)-[:BROADER_THAN]->(Skill) | 13,723 | 0.8 s |
+| (SkillGroup)-[:BROADER_THAN]->(SkillGroup) | 636 | 0.1 s |
+| (ISCOGroup)-[:PART_OF]->(ISCOGroup) | 609 | 0.1 s |
+| (Occupation)-[:PART_OF]->(ISCOGroup) | 1,791 | 0.2 s |
+| (Occupation)-[:PART_OF]->(Occupation) | 1,248 | 0.2 s |
+
+- **Totals:**
+  - 18,237 nodes and 156,336 relationships.
+  - By type: REQUIRES_SKILL 126,051, BROADER_THAN 20,819, RELATED_TO 5,818, PART_OF 3,648.
+  - The first run took 22.7 s.
+- **Idempotency:** the second run took 11.6 s (nothing new to create), gave identical counts, and passed 24/24 checks.
+- **Sanity queries:**
+  - Skills without any relationship: 0.
+  - Skills with ≥ 1 RELATED_TO: 5,650 (equal to the Phase 1 number).
+  - Skills not required by any occupation: 464.
+  - ESCO-related skills of "Python (computer programming)": only "use scripting programming", a good illustration of the sparsity.
+  - Its top co-occurring skills: C++ (0.920), C# (0.918), Ruby (0.918), COBOL (0.898), Common Lisp (0.898).
+  - The co-occurrence query took 293 ms on the first, uncached run. This is one measurement, not a benchmark.
+
+### Problems Met and Solutions
+- **README still listed the old file names** (`occupations.csv`) from before Phase 1. Fixed to `*_en.csv`.
+- **`data/cooccurrence_report.txt` was not gitignored.** Added to `.gitignore`.
+- **Closure in a loop:** the lambda in `write_batches` binds `batch` via a default argument (see Code Explained).
+
+### How to Run / Test
+```bash
+docker compose up -d neo4j
+pip install neo4j==5.27.0               # driver on the host, once
+python scripts/analyse_cooccurrence.py  # optional: evidence for ADR-004 (~7 s)
+python scripts/import_neo4j.py          # ~23 s first time; safe to re-run
+python scripts/verify_import.py         # exit 0 = 24/24 checks
+ruff check --config backend/pyproject.toml scripts/
+```
+Browse the graph at http://localhost:7474 (user `neo4j`, password from `NEO4J_AUTH`).
+
+### Student Check — 5 Questions
+
+1. **What is the difference between `CREATE` and `MERGE` in Cypher, and why do we use `MERGE`?**
+   → `CREATE` always creates a new node or relationship. `MERGE` first looks for the exact pattern and creates it only if it is not found. We use `MERGE` so that the import is idempotent: a second run found every node and relationship and created nothing (counts unchanged, 24/24 checks).
+
+2. **What is a uniqueness constraint in Neo4j, and what happens if you try to create a duplicate?**
+   → A rule such as `REQUIRE s.uri IS UNIQUE` for the label Skill. A `CREATE` of a second Skill with the same uri fails with a constraint-violation error, and the transaction is rolled back. The constraint also creates an index, so `MERGE`/`MATCH` on uri is a fast index lookup instead of a scan over 13,939 skills.
+
+3. **How many skills and occupations were actually imported? How many REQUIRES_SKILL relationships?**
+   → 13,939 skills, 3,039 occupations, 619 ISCO groups, 640 skill groups. 126,051 REQUIRES_SKILL relationships (67,600 essential, 58,451 optional). In total 18,237 nodes and 156,336 relationships.
+
+4. **Why do we store RELATED_TO in ESCO's direction but query it without one, and why is co-occurrence not stored?**
+   → ESCO says "skill A needs/benefits from skill B": a directed statement. Storing it as-is keeps the data faithful and keeps the direction available for later. "Related skills" and the learning path ask "are these connected?", so they use `-[:RELATED_TO]-` without an arrow. Co-occurrence is not stored because it can be derived from REQUIRES_SKILL at query time. Storing it would add derived edges to keep in sync, and the database would no longer be pure ESCO data.
+
+5. **What makes the import script idempotent, and why does that matter?**
+   → `MERGE` on the unique uri for nodes, `MERGE` on the (start, type, end) pattern for relationships, `SET` for properties, and `IF NOT EXISTS` for the schema. It matters because a failed or interrupted import can simply be run again ("fail loudly, then re-run"), and a re-import of updated data never creates duplicates.

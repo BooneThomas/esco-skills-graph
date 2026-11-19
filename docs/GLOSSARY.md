@@ -90,3 +90,21 @@ An operation is idempotent if running it once or many times gives the same resul
 
 ## Connected component
 A group of nodes in which every node can reach every other node by following edges (ignoring direction), with no edges to nodes outside the group. Example: the ESCO skill-skill relations form 631 components; the largest contains 2,724 skills, and 247 are isolated pairs. A path between two skills only exists if they are in the same component.
+
+## MERGE (Cypher)
+"Find this pattern, or create it if it does not exist." `MERGE (s:Skill {uri: $uri})` returns the existing node when there is one, otherwise it creates it. This is what makes our import idempotent. `CREATE` always adds a new node, so a second run would double the graph.
+
+## UNWIND (Cypher)
+Turns a list into rows, one row per element. The import sends 1,000 CSV rows as one list parameter and uses `UNWIND $rows AS row` to process them in a single query and transaction. That is much faster than 1,000 separate queries.
+
+## LOAD CSV
+A Cypher command that reads a CSV file directly inside Neo4j: `LOAD CSV WITH HEADERS FROM 'file:///skills.csv' AS row`. It is fast, but the file must be in Neo4j's `import/` folder. We chose Python batches instead (ADR-006).
+
+## Batch / transaction
+A transaction is a unit of work that either succeeds completely or not at all. The import sends one transaction per batch of 1,000 rows. That is small enough to keep memory low, and large enough to avoid one network round trip per row.
+
+## Co-occurrence
+Two items co-occur when they appear together in the same context. In this project, two skills co-occur when the same occupation requires both. Example: "Python" and "C++" are both required by 46 occupations. We compute co-occurrence at query time and do not store it (ADR-004).
+
+## Jaccard similarity
+Overlap of two sets divided by their union: |A ∩ B| / |A ∪ B|, between 0 (nothing in common) and 1 (identical). For skills, A and B are the sets of occupations that require them. It corrects for generic skills: a skill required by 334 occupations has a large union with everything, so its Jaccard stays low. Example: Python vs C++ = 46 / (49 + 47 − 46) = 0.92.

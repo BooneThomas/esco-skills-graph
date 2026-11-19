@@ -27,19 +27,24 @@
 - [x] Run inspection script, save output (16/16 checks pass)
 - [x] Document findings in BUILD_LOG.md
 - [x] ADR-003 (ESCO version), glossary terms, plan section 4 updated with real values
-- [ ] OPEN before Phase 2: decide how to handle the sparse, directed skill-skill relations (student decision, then ADR-004)
+- [x] Decide how to handle the sparse, directed skill-skill relations (student: option D, simple form)
 
-## Phase 2: Graph Modelling & Neo4j Import
-- [ ] Create `scripts/import_neo4j.py` (idempotent import)
-- [ ] Run import script
-- [ ] Verify with sanity queries
-- [ ] Document actual counts in BUILD_LOG.md
-- [ ] Test idempotency (re-run without duplicates)
+## Phase 2: Graph Modelling & Neo4j Import ✅
+- [x] ADR-003 updated: version confirmed by student
+- [x] Co-occurrence threshold analysis (`scripts/analyse_cooccurrence.py`) + ADR-004
+- [x] ADR-005 (RELATED_TO direction), ADR-006 (import strategy)
+- [x] PROJECT_PLAN sections 4, 5.3, 5.5, 6, phase tasks and risk #5 updated; later ADRs renumbered (007–012)
+- [x] Create `scripts/import_neo4j.py` (idempotent import)
+- [x] Run import script (22.7 s)
+- [x] Verify with sanity queries (`scripts/verify_import.py`, 24/24 checks)
+- [x] Document actual counts in BUILD_LOG.md
+- [x] Test idempotency (re-run: identical counts, 24/24 checks)
+- [x] README: real file names and import commands
 
 ## Phase 3: Backend API — Related Skills
 - [ ] Create `backend/app/database.py` (Neo4j driver setup)
 - [ ] Create Pydantic models for skills
-- [ ] Create `skill_service.py` (search, related, get_by_uri)
+- [ ] Create `skill_service.py` (search, related with `source=esco|cooccurrence|both`, get_by_uri)
 - [ ] Create `skills` router with endpoints
 - [ ] Register router in `main.py`
 - [ ] Test manually with Swagger UI
@@ -78,7 +83,7 @@
 - [ ] Write API/router tests
 - [ ] Ensure ruff passes clean
 - [ ] Ensure all tests pass with ≥80% coverage
-- [ ] Update CI pipeline
+- [ ] Update CI pipeline (incl. ruff for `scripts/`, decided by student in Phase 2)
 - [ ] Add neighbourhood endpoint
 - [ ] Update README.md
 

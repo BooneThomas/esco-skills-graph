@@ -48,18 +48,24 @@ The ESCO CSV files are not included in this repository (they are ~50 MB). Downlo
 3. Submit your email address and download the ZIP file you receive
 4. Extract the ZIP contents into the `data/` directory
 
-Expected files in `data/` after extraction:
+Expected files in `data/` after extraction (the package has 19 CSVs; these 8 are used):
 ```
 data/
-  occupations.csv
-  skills.csv
-  occupationSkillRelations.csv
-  skillSkillRelations.csv
-  broaderRelationsSkillPillar.csv
-  broaderRelationsOccPillar.csv
-  ISCOGroups.csv
-  skillGroups.csv
+  occupations_en.csv
+  skills_en.csv
+  occupationSkillRelations_en.csv
+  skillSkillRelations_en.csv
+  broaderRelationsSkillPillar_en.csv
+  broaderRelationsOccPillar_en.csv
+  ISCOGroups_en.csv
+  skillGroups_en.csv
   ... (other files, not needed for the core import)
+```
+
+Check the files and inspect the data (Python 3.12, standard library only):
+```bash
+python scripts/download_esco.py   # verifies files and columns
+python scripts/inspect_esco.py    # data-quality report -> data/inspection_report.txt
 ```
 
 ### 4. Start the services
@@ -76,9 +82,14 @@ docker compose up -d api
 
 ### 5. Import the ESCO data into Neo4j
 
+Requires the Neo4j Python driver on the host (`pip install neo4j==5.27.0`) and Neo4j running.
+
 ```bash
-# (Phase 2 — import script will be added here)
+python scripts/import_neo4j.py    # idempotent, ~25 s; safe to run again
+python scripts/verify_import.py   # asserts counts, constraints, direction, co-occurrence
 ```
+
+Optional: `python scripts/analyse_cooccurrence.py` reproduces the threshold analysis behind ADR-004.
 
 ### 6. Verify everything is running
 
