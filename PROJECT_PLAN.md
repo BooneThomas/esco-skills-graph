@@ -926,13 +926,18 @@ esco-skills-graph/
 │   │   │   └── client.ts             # API client (fetch wrapper)
 │   │   ├── components/
 │   │   │   ├── GraphExplorer.tsx      # Cytoscape.js graph view
-│   │   │   ├── SkillGap.tsx          # Skill gap form + results
-│   │   │   ├── LearningPath.tsx      # Learning path display
 │   │   │   ├── BenchmarkResults.tsx  # Recharts benchmark charts
 │   │   │   ├── RelatedSkills.tsx     # Related skills list (esco / cooccurrence / both) — Phase 8
-│   │   │   └── SkillSearch.tsx       # Autocomplete search component
+│   │   │   ├── SearchBox.tsx         # Generic autocomplete (skills, occupations) — Phase 9
+│   │   │   ├── SkillGapTab.tsx       # Phase 9 tab: inputs, request state, both results
+│   │   │   ├── SkillGapResult.tsx    # Coverage bars + covered/missing lists
+│   │   │   ├── LearningPathResult.tsx # Ranked path: rank, proximity, closest skill, reason
+│   │   │   └── ErrorMessage.tsx      # One error box for 0/404/422/5xx
 │   │   ├── lib/
-│   │   │   └── graphElements.ts      # API neighbourhood -> Cytoscape elements (pure, tested)
+│   │   │   ├── graphElements.ts      # API neighbourhood -> Cytoscape elements (pure, tested)
+│   │   │   ├── errors.ts             # describeError(): status -> user text (tested)
+│   │   │   ├── format.ts             # percentages, proximity text (tested)
+│   │   │   └── profile.ts            # add/remove "my skills" (tested)
 │   │   ├── types/
 │   │   │   └── index.ts             # TypeScript interfaces matching API
 │   │   └── hooks/
@@ -1526,7 +1531,7 @@ esco-skills-graph/
 
 **Goal:** An interactive tab where the user selects an occupation, enters their current skills, and sees the skill gap and learning path.
 
-**Tasks:**
+> **As built (Phase 9, ADR-014):** two tabs with plain React state (Graph Explorer, Skill Gap & Learning Path; Results follows in Phase 10). The gap tab stays mounted (hidden) so its inputs and results survive tab switches; the graph tab re-mounts (its state lives in `App`). One generic `SearchBox` replaces `SkillSearch` and is used for skills and occupations. `SkillGapTab` (state + calls) renders `SkillGapResult` and `LearningPathResult`; the two results sit side by side ("two sections"). Request state is one discriminated union per call (idle / loading / success / error); changing the inputs clears results and ignores late answers. One `describeError()` + `ErrorMessage` for 0 / 404 / 422 / 500 / 502 / 503 / 504 (retry button where it helps). The learning path shows rank, essential/optional, proximity (ESCO hops or Jaccard + shared occupations), closest current skill and reason, in the backend's order.
 
 - [ ] Create `SkillGap` component:
   - Occupation search (autocomplete, reusing `SkillSearch` pattern)

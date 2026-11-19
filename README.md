@@ -6,7 +6,7 @@ A small-scale skills intelligence system built on the [ESCO dataset](https://esc
 2. **Skill gap** — given a list of skills and a target occupation, which required skills are covered and which are missing?
 3. **Learning path** — of the missing skills, in what order should they be learned, based on graph proximity to skills already known?
 
-A benchmark compares Neo4j (Cypher) against PostgreSQL (recursive CTEs) for multi-hop traversal queries. A React frontend (Phase 8: Graph Explorer) shows a bounded subgraph around a skill and its related skills; skill gap / learning path (Phase 9) and benchmark results (Phase 10) follow.
+A benchmark compares Neo4j (Cypher) against PostgreSQL (recursive CTEs) for multi-hop traversal queries. A React frontend has two tabs: **Graph Explorer** (a bounded subgraph around a skill, plus its related skills) and **Skill Gap & Learning Path** (choose an occupation and your skills, see what is missing and in which order to learn it). Benchmark results in the frontend follow in Phase 10.
 
 > This service uses the ESCO classification of the European Commission.
 
@@ -106,7 +106,7 @@ Expected response:
 
 The interactive API docs are at **http://localhost:8000/docs**.
 
-The frontend (Graph Explorer) is at **http://localhost:3000**.
+The frontend is at **http://localhost:3000** (tabs: Graph Explorer, Skill Gap & Learning Path).
 
 After a code change, rebuild the container: `docker compose up -d --build api` (or `frontend`).
 
@@ -147,7 +147,7 @@ npm run dev              # http://localhost:5173 ; /api is proxied to http://loc
 npm run lint             # ESLint
 npm run format:check     # Prettier
 npm run typecheck        # TypeScript
-npm test                 # Vitest unit tests (API client, graph mapping)
+npm test                 # Vitest unit tests (API client, graph mapping, errors, formatting)
 npm run build            # production build into dist/
 ```
 
@@ -242,7 +242,7 @@ All variables are documented in [`.env.example`](.env.example). The defaults wor
 ```
 esco-skills-graph/
 ├── backend/           FastAPI backend (Python)
-├── frontend/          React + TypeScript + Cytoscape.js frontend (Phase 8: Graph Explorer)
+├── frontend/          React + TypeScript + Cytoscape.js frontend (Graph Explorer, Skill Gap & Learning Path)
 ├── scripts/           Data import and benchmark scripts
 ├── benchmark/results/ Benchmark output files
 ├── data/              ESCO CSV files (gitignored — download separately)

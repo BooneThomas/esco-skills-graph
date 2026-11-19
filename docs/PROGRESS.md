@@ -107,7 +107,7 @@
 - [x] Update README.md
 - [x] ADR-010 (test strategy), ADR-011 (auto-commit reads)
 
-## Phase 8: Frontend — Project Setup & Graph Explorer ✅ (browser check by student pending)
+## Phase 8: Frontend — Project Setup & Graph Explorer ✅ (demo steps 1–9 tested in the browser by the student)
 - [x] Initialise React + Vite + TypeScript project (hand-written config, exact versions; ADR-013)
 - [x] Configure ESLint + Prettier (ESLint 9 flat config)
 - [x] Create `frontend/Dockerfile` (multi-stage: node 20.17.0 → nginx 1.27.5, with `/api` proxy)
@@ -119,16 +119,20 @@
 - [x] Create `GraphExplorer` component with Cytoscape.js (used directly; ADR-012)
 - [x] Extra: `RelatedSkills` panel (esco / cooccurrence / both) for the demo story
 - [x] Test via dev proxy and Docker/nginx with curl (search, neighbourhood, related, 422, SPA fallback)
-- [ ] Test manually IN A BROWSER: search, graph, click to re-centre, Back, source switch, no console errors — **student**
+- [x] Test manually IN A BROWSER: search, graph, click to re-centre, Back, source switch — done by the student (demo steps 1–9)
 - [x] Update CI with frontend job (lint, Prettier, typecheck, tests, build)
 - [x] ADR-012, ADR-013; STUDY_GUIDE demo updated for the frontend
 
-## Phase 9: Frontend — Skill Gap & Learning Path Tab
-- [ ] Create tab layout (moved from Phase 8; plain state, no router)
-- [ ] Create `SkillGap` component
-- [ ] Create `LearningPath` component
-- [ ] Handle loading, error, and empty states
-- [ ] Test manually
+## Phase 9: Frontend — Skill Gap & Learning Path Tab ✅ (browser check by student pending)
+- [x] Create tab layout (moved from Phase 8; plain state, no router; gap tab kept mounted)
+- [x] Create `SkillGap` component(s): `SkillGapTab` (inputs + state) and `SkillGapResult`
+- [x] Create `LearningPath` component: `LearningPathResult` (rank, proximity, closest skill, reason)
+- [x] Generic `SearchBox` (replaces `SkillSearch`), used for skills and occupations
+- [x] Handle loading, error, and empty states (`describeError` + `ErrorMessage`, retry for 0/5xx)
+- [x] Unit tests for the helpers (22 frontend tests in total)
+- [x] Checked with curl via nginx: gap, path, 404, 422, 503 (Neo4j stopped), 504 (API stopped)
+- [ ] Test manually IN A BROWSER: full demo (STUDY_GUIDE §7), incl. 503 with Neo4j stopped — **student**
+- [x] ADR-014; STUDY_GUIDE: full demo via the frontend
 
 ## Phase 10: Frontend — Results Tab
 - [ ] Create `BenchmarkResults` component with Recharts

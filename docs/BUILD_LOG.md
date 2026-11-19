@@ -1119,3 +1119,108 @@ npm run lint && npm run format:check && npm run typecheck && npm test && npm run
    - it serves the static files;
    - it forwards `/api/...` to the `api` container, unchanged (no path in `proxy_pass`);
    - it sends unknown paths to `index.html`.
+
+---
+
+## Phase 9 — Frontend: Skill Gap & Learning Path Tab
+
+### Decisions at the Start (told to the student before building; ADR-014)
+- **Two tabs with plain state, no router.** The gap tab stays mounted (hidden); the graph tab re-mounts, and its state lives in `App`.
+- **One generic `SearchBox`** replaces `SkillSearch` and is used for skills and occupations.
+- **One `describeError()` and one `ErrorMessage`** for all calls; a retry button where retrying can help.
+- **A 422 cannot be caused through the UI** (every URI comes from search). It is covered by unit tests and shown via Swagger. The frontend demo shows a 503 instead (Neo4j stopped).
+- **Changing the inputs clears the results**, and late answers are ignored.
+- **No backend changes.**
+
+### What Was Built
+- **`src/lib/`:**
+  - `errors.ts`: `describeError`, mapping 0 / 404 / 422 / 500 / 502 / 503 / 504 to a title, a detail and a retry flag;
+  - `profile.ts`: `addSkill` / `removeSkill`, immutable;
+  - `format.ts`: `formatPercentage` (null → "n/a"), `formatProximity`;
+  - `phase9.test.ts`: 11 tests.
+- **`src/api/search.ts`:** stable module-level search functions for `SearchBox`.
+- **Components:**
+  - `ErrorMessage.tsx` and `SearchBox.tsx` (generic, debounced, race-safe);
+  - `SkillGapTab.tsx`: occupation, my skills, the two buttons, the request state per call;
+  - `SkillGapResult.tsx`: coverage bars, missing lists (open) and covered lists (collapsed);
+  - `LearningPathResult.tsx`: per item the rank, the skill, an essential/optional badge, the proximity text, the closest current skill and the reason; a coloured left border per tier.
+- **`App.tsx`:** the tab bar and the two panels. `GraphExplorer` and `RelatedSkills` now use `ErrorMessage` with "Try again".
+- **Removed:** `SkillSearch.tsx`.
+- **`src/styles.css`:** tabs, error box, chips, coverage bars and path items.
+- **Docs:**
+  - ADR-014;
+  - PLAN (Phase 9 "as built", file structure);
+  - PROGRESS, README, GLOSSARY (7 terms);
+  - STUDY_GUIDE (the full demo via the frontend, deel B, numbers, questions, weaknesses).
+
+### How It Works — From "Analyse" to the Screen
+1. **Inputs.** `SkillGapTab` holds `occupation`, `mySkills`, `gap` and `path`.
+   - Choosing an occupation or adding/removing a skill updates the inputs (immutably) and calls `clearResults()`.
+   - `clearResults()` sets both results to `idle` and increments `generation`.
+2. **The click.** "Analyse skill gap" builds `{occupationUri, currentSkillUris}`, remembers `run = generation.current`, and sets `gap` to `loading`. The button is then disabled.
+3. **The request.** `getSkillGap()` sends `POST /api/v1/skill-gap` with a JSON body. In Docker, nginx forwards it to the API; in development, the Vite proxy does.
+4. **The answer.**
+   - On success: if `run` still equals `generation.current`, then `gap = {state: 'success', data}`, and `SkillGapResult` renders it.
+   - On an error: `gap = {state: 'error', error}`, and `ErrorMessage` shows `describeError(error)`; "Try again" calls `analyse` again.
+   - If the inputs changed while the request was running, the answer is ignored.
+5. **Learning path.** It works the same way, with `getLearningPath()` and `LearningPathResult`. The order is the backend's (ADR-008); the frontend does not sort.
+
+### Code Explained
+- **Why does `search` have to be module-level?**
+  - `SearchBox` runs its effect when `[query, search]` changes.
+  - An inline `(q) => searchSkills(q).then(...)` would be a new function on every render, so the effect would run again on every render: a request loop.
+  - `src/api/search.ts` defines the functions once.
+- **`useRef` for `generation`:** a ref changes without causing a re-render, and its current value is always readable inside the async function. A state variable would be captured with its old value (a stale closure).
+- **The `hidden` attribute vs conditional rendering:** `{tab === 'graph' && ...}` removes the graph from the page; `hidden={tab !== 'gap'}` keeps the gap tab in the page but invisible. That way its state survives.
+- **`<details open>`:** a native HTML collapsible. The missing skills are open by default; the covered skills are collapsed. No JavaScript is needed.
+- **Proximity text:** `formatProximity` gives "ESCO: 2 hops", "co-occurrence: Jaccard 0.306 (19 shared occupations)", or "no connection found". It is one tested function instead of three inline templates.
+
+### Results (real)
+- **Frontend checks:** lint, Prettier and typecheck give 0 errors; Vitest passes 22/22 (11 from Phase 8, 11 new); the build succeeds.
+- **Size:** the JavaScript bundle is 613,848 bytes (minified, was 606,157), the CSS 3,023 bytes, and the image still 74.4 MB.
+- **Through nginx on `localhost:3000`** (with curl):
+  - `POST /skill-gap`, software developer + Python: essential 0/24 (0.0%), optional 1/84 (1.2%);
+  - `POST /learning-path`: 107 items; #1 "computer programming" (esco, closest: Python), #2 "use an application-specific interface" (co-occurrence), #3 "analyse software specifications" (co-occurrence);
+  - an unknown occupation (well-formed URI) gives 404 with the backend's detail;
+  - `occupationUri: "nope"` gives 422;
+  - with Neo4j stopped, the API answers `503 {"detail": "Database unavailable, please try again later"}`. After `docker compose start neo4j`, the API answered 200 again on the 7th attempt, about 2 s apart (polling loop, no API restart);
+  - with the API container stopped, nginx answers **504** (HTML), which led to the 502/504 mapping.
+- **Not verified:** clicking through the tab in a browser. This is a task for the student (PROGRESS, STUDY_GUIDE §7).
+
+### Problems Met and Solutions
+- **Late answers after an input change** would have shown an old result next to new inputs. Fixed with the `generation` counter, found while reviewing the design and before testing.
+- **The API container down gave "Error 504 / Request failed (504)":** not helpful. Measured, then mapped 502/504 to "API not reachable", with a test.
+
+### How to Run / Test
+```bash
+docker compose up -d --build frontend   # http://localhost:3000 -> tab "Skill Gap & Learning Path"
+cd frontend && npm run lint && npm run format:check && npm run typecheck && npm test && npm run build
+# 503 demo: docker compose stop neo4j -> click "Analyse" -> error box -> docker compose start neo4j -> "Try again"
+```
+
+### Student Check — 5 Questions
+
+1. **How do you manage the list of selected skills in React state?**
+   → `const [mySkills, setMySkills] = useState<SkillBase[]>([])` in `SkillGapTab`. Adding and removing go through the pure functions `addSkill` (no duplicates, by URI) and `removeSkill`. Both return a **new** array, because React only notices a change when the reference changes; `push` or `splice` would not update the screen. Every change also clears the old results.
+
+2. **What is a debounced input, and why is it important for search-as-you-type?**
+   → The query is used only after the text has stopped changing for 250 ms (`useDebouncedValue`). Typing "python" sends one request instead of six. That means less load on the API and Neo4j, and fewer outdated answers. Together with the `cancelled` flag, a slow old answer can never overwrite a newer one.
+
+3. **How do you handle the loading → success → error state transitions?**
+   → One value per call, a TypeScript discriminated union: `idle → loading → success | error`.
+   - On click: `loading`, which disables the button and shows a text.
+   - Then `success` with the data, or `error` with the error, which shows `ErrorMessage` (retry for 0/5xx).
+   - Any input change goes back to `idle`, and a `generation` counter ignores answers to outdated requests.
+   - Because it is one value, "loading and failed at the same time" cannot happen.
+
+4. **Why is the learning path a POST request? Could it be GET?**
+   → The input is an occupation plus up to 500 skill URIs, sent as a JSON body. As GET, they would have to go into the URL, with every URI encoded (`%3A%2F%2F...`), which runs into URL length limits. Nothing is changed on the server, so semantically GET would be possible, e.g. for a few skills. POST is the practical choice for a list as input (ADR-007/008). The downside: POST responses are not cached by browsers and proxies.
+
+5. **What would you improve about the UX if you had more time?**
+   - URLs per tab (react-router), so a result can be shared;
+   - pasting or uploading a list of skills instead of searching one by one;
+   - clicking a skill in the learning path to open it in the Graph Explorer;
+   - remembering "my skills" between visits (localStorage);
+   - component tests and an accessibility check.
+
+   All of it fits within the current API.

@@ -263,3 +263,27 @@ A Dockerfile with several `FROM` stages. The frontend's first stage (Node) insta
 
 ## npm ci / package-lock.json
 `package.json` lists the dependencies with exact versions; `package-lock.json` records the exact version of every package, including indirect ones. `npm ci` installs exactly what the lock file says, so CI, Docker and every laptop get the same code.
+
+## State (React) and lifting state up
+State is data that a component remembers between renders (`useState`); changing it re-renders the component. "Lifting state up" means keeping state in a common parent, so that it survives when a child disappears, or so that two children can share it. The graph history lives in `App`; that is why switching tabs does not lose the centre skill.
+
+## Container vs presentational component
+- A container component owns state and calls the API: `SkillGapTab`.
+- A presentational component only receives data through props and renders it: `SkillGapResult`, `LearningPathResult`.
+
+This split makes the display parts simple and reusable.
+
+## Discriminated union (TypeScript)
+A type that is one of several shapes, told apart by a common field. For example: `{state: 'loading'} | {state: 'success', data} | {state: 'error', error}`. After checking `call.state === 'success'`, TypeScript knows that `call.data` exists. Impossible combinations, such as "loading and failed at the same time", cannot be written.
+
+## Immutable update
+Creating a new array or object instead of changing the old one, e.g. `[...list, skill]` instead of `list.push(skill)`. React compares references to decide whether something changed; a mutated array has the same reference, so the screen would not update.
+
+## Stale response
+An answer that arrives for a request whose inputs have changed in the meantime. Showing it would display a result that does not match the screen. The search boxes use a `cancelled` flag; the gap tab uses a `generation` counter in a `useRef` and ignores old answers.
+
+## Generic component (TypeScript)
+A component with a type parameter, e.g. `SearchBox<T>`. It works for any item type, as long as you pass functions that say how to get a key and a label from an item. One component serves skills and occupations.
+
+## HTTP 502 / 504 (gateway errors)
+Errors from a proxy (nginx or the Vite dev server), not from the backend itself. 502 Bad Gateway or 504 Gateway Timeout mean the proxy could not get an answer from the API container. Measured in Phase 9: with the API container stopped, nginx answered 504.
