@@ -29,7 +29,7 @@ Ik heb de Europese ESCO-dataset, met 3.039 beroepen en 13.939 skills, in een gra
 - **Kwaliteit.**
   - 141 backendtests in vier lagen, waaronder end-to-end tests op een kleine testgraaf die ook in CI draaien;
   - 97% coverage;
-  - 31 frontend-unittests;
+  - 32 frontend-unittests;
   - elke keuze vastgelegd in een ADR (15 in totaal).
 
 ---
@@ -187,7 +187,16 @@ Starten: python scripts/demo_setup.py = docker compose up -d --build → wachten
 > - 503: database onbereikbaar;
 > - 502/504 of geen antwoord: API onbereikbaar.
 >
-> Eén component, `ErrorMessage`, toont dat, met "Try again" waar het zin heeft. Gemeten: met Neo4j gestopt antwoordt de API 503; met de API-container gestopt antwoordt nginx 504.
+> Eén component, `ErrorMessage`, toont dat, met "Try again" waar het zin heeft. Gemeten: met Neo4j gestopt antwoordt de API 503. Met de API-container gestopt antwoordde nginx eerst 504; sinds de resolver-wijziging (zie de volgende vraag) is dat 502 na ~4 s. Beide worden "API not reachable".
+
+**Wat gebeurt er als je alleen de API-container herbouwt?**
+> Docker kan de nieuwe container een ander IP-adres geven. nginx zocht de naam `api` vroeger maar één keer op, bij het starten, en bleef dan het oude adres gebruiken: 502 tot je de frontend herstartte. Ik heb dat gereproduceerd (172.18.0.2 → 172.18.0.7).
+>
+> De oplossing staat in `nginx.conf`:
+> - `resolver 127.0.0.11 valid=10s`: de DNS-server die Docker in elk netwerk aanbiedt;
+> - het adres in een variabele: `set $api_upstream http://api:8000; proxy_pass $api_upstream;`. Daardoor zoekt nginx de naam per request opnieuw op, met een cache van hoogstens 10 s.
+>
+> Na de wijziging heb ik hetzelfde gedaan: de frontend gaf meteen 200, zonder herstart. Er staat nog steeds geen pad achter de host in `proxy_pass`, dus gecodeerde ESCO-URI's komen ongewijzigd door. De vijf testantwoorden waren byte-identiek vóór en na de wijziging.
 
 **Waarom Cytoscape.js, en waarom zonder wrapper?**
 > Een graaf van hoogstens 100 knopen moet leesbaar zijn en klikbaar. Cytoscape heeft daar layouts, stijlen en events voor. Ik gebruik het rechtstreeks: React geeft een lege `div`, en een `useEffect` maakt Cytoscape één keer aan en ruimt het weer op. De wrapper zou een extra dependency zijn die volgens het plan zelf achterloopt. De omzetting van API-data naar Cytoscape-elementen is een pure functie met unittests.
@@ -276,7 +285,7 @@ Starten: python scripts/demo_setup.py = docker compose up -d --build → wachten
 
 **Tests**
 - Backend: 141 tests: 50 unit, 63 API, 12 testgraaf, 16 ESCO.
-- Frontend: 31 Vitest-tests (API-client 6, graafomzetting 5, fouten/profiel/opmaak 11, benchmarkdata 9); ESLint, Prettier en TypeScript zonder fouten.
+- Frontend: 32 Vitest-tests (API-client 6, graafomzetting 5, fouten/profiel/opmaak 12, benchmarkdata 9); ESLint, Prettier en TypeScript zonder fouten.
 - Frontend-image: 74,5 MB; JavaScript-bundle 640 kB (geminificeerd).
 
 **Systeem (gemeten in Phase 11)**

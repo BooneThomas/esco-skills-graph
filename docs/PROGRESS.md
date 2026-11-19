@@ -160,7 +160,7 @@
 - [ ] Clean clone from GitHub + `docker compose up` on the student's machine — **student**
 - [x] Removal candidates — student's decisions carried out (BUILD_LOG "Phase 11 — Clean-up"): `pytest-asyncio` removed; `psycopg2-binary` out of the API (kept for host scripts); unused `postgres_*` settings removed; API no longer gets PostgreSQL variables or waits for PostgreSQL; dependencies installed from `pyproject.toml` only (Dockerfile + CI); `download_esco.py` kept, its "checks only, downloads nothing" made explicit; plan §5.7 kept
 - [x] Found while checking: `.env` from `.env.example` made `app.config` crash (`extra="forbid"`) — fixed with `extra="ignore"` + regression test
-- [ ] Found while checking, NOT fixed (student to decide): nginx keeps the API container's old IP after `docker compose up -d --build api` → 502 until the frontend restarts
+- [x] nginx kept the API container's old IP after `docker compose up -d --build api` (502 until frontend restart) — fixed with option (a), student's choice: Docker DNS resolver in `nginx.conf`; reproduced before, proven after (BUILD_LOG)
 
 ## Phase 12: Study Guide (one Dutch guide: `docs/STUDY_GUIDE.md`)
 - [x] Delete the unused `STUDY_GUIDE.en.md` / `STUDY_GUIDE.nl.md` templates (student's decision)

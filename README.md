@@ -114,7 +114,7 @@ The interactive API docs are at **http://localhost:8000/docs**.
 
 The frontend is at **http://localhost:3000** (tabs: Graph Explorer, Skill Gap & Learning Path, Benchmark Results).
 
-After a code change, rebuild the container: `docker compose up -d --build api` (or `frontend`).
+After a code change, rebuild the container: `docker compose up -d --build api` (or `frontend`). The frontend does not need a restart after rebuilding the API: nginx looks up the API container's address again via Docker's DNS (at most 10 s cached).
 
 ### 7. Try the endpoints
 

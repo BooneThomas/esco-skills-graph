@@ -286,7 +286,7 @@ An answer that arrives for a request whose inputs have changed in the meantime. 
 A component with a type parameter, e.g. `SearchBox<T>`. It works for any item type, as long as you pass functions that say how to get a key and a label from an item. One component serves skills and occupations.
 
 ## HTTP 502 / 504 (gateway errors)
-Errors from a proxy (nginx or the Vite dev server), not from the backend itself. 502 Bad Gateway or 504 Gateway Timeout mean the proxy could not get an answer from the API container. Measured in Phase 9: with the API container stopped, nginx answered 504.
+Errors from a proxy (nginx or the Vite dev server), not from the backend itself. 502 Bad Gateway or 504 Gateway Timeout mean the proxy could not get an answer from the API container. Measured in Phase 9: with the API container stopped, nginx answered 504. Since the nginx DNS resolver (Phase 11) it answers 502 ("api could not be resolved") after about 4 s. The frontend shows both as "API not reachable".
 
 ## Build-time data (static import)
 Data that is put into the app when it is built, not fetched while it runs. The Results tab imports `benchmark/results/*.json` and `*.csv` during `npm run build`, so the numbers are part of the JavaScript bundle. It needs no API call and cannot drift from the files, but a new benchmark run means rebuilding the frontend (ADR-015).
@@ -311,3 +311,6 @@ Compose groups the containers, networks and volumes of one `docker-compose.yml` 
 
 ## Clean clone test
 Checking that the project works for someone who has nothing but the repository: no local caches, no data in the database, no installed packages besides the stated prerequisites. It catches files that were never committed, steps that were never documented, and dependencies that are only on the developer's machine. (Example from Phase 8: a gitignore rule silently hid `frontend/src/lib/`.)
+
+## DNS resolver (nginx in Docker)
+DNS turns a name (`api`) into an IP address. Docker runs a small DNS server in every user-defined network at `127.0.0.11`, which knows the containers by their service names. By default nginx looks a name in `proxy_pass` up **once**, at start-up, and keeps that address. With `resolver 127.0.0.11 valid=10s;` and the address in a variable (`set $api_upstream http://api:8000; proxy_pass $api_upstream;`), nginx asks again at request time, at most every 10 s. A rebuilt API container with a new IP is therefore found without restarting the frontend.

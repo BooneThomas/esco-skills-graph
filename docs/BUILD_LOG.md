@@ -1529,3 +1529,32 @@ docker compose down && docker compose up -d    # data stays (named volumes); `do
   - without them: 141 passed;
   - a real `NEO4J_AUTH` still overrides `.env`.
 - **Lesson:** simulate CI with its environment variables, not only its install command.
+
+### nginx Re-Resolves the API (student's choice: option a)
+- **Problem (reproduced):**
+  - **Procedure:** stop the API; let a placeholder container take its address; run `docker compose up -d --build api`.
+  - **Result:** the API went from 172.18.0.2 to 172.18.0.7, and requests via `localhost:3000/api/...` gave **502** until `docker compose restart frontend`.
+  - **Cause:** nginx resolves a host name in `proxy_pass http://api:8000;` once at start-up and keeps the address.
+- **Change** (`frontend/nginx.conf`):
+  - `resolver 127.0.0.11 valid=10s ipv6=off;` (Docker's DNS server in every user-defined network);
+  - `set $api_upstream http://api:8000; proxy_pass $api_upstream;`. With a variable, nginx resolves the name at request time (cached at most 10 s).
+  - Still no path after the host, so the request URI is forwarded unchanged.
+- **Same behaviour (measured through `localhost:3000`, before vs after):** five responses were **byte-identical**:
+  - related skills of Python (`source=both&depth=2`, 9,951 bytes);
+  - neighbourhood of Python (`depth=2&limit=30`, 10,971 bytes);
+  - co-occurrence of the most generic skill (empty list);
+  - the 422 for `http://example.com/x`;
+  - the search for `c++`.
+
+  The API's access log shows the same request line directly and via nginx (`/api/v1/skills/http%3A//data.europa.eu/esco/skill/...`), so the encoded URI arrives unchanged.
+- **Proof:** the same rebuild procedure with the new configuration moved the API from 172.18.0.2 to 172.18.0.7. The frontend answered **200 immediately, without a restart** (its `StartedAt` was unchanged), and the response was identical to the baseline.
+- **API stopped:**
+  - nginx answers **502** ("api could not be resolved") after about 4 s; before the change it was 504;
+  - the frontend already maps 502 and 504 to "API not reachable" with "Try again" (ADR-014); the test now covers both codes;
+  - after `docker compose start api`, requests via the frontend worked again after about 3 s, without a frontend restart.
+- **No fallback needed:** option (b) was not needed, because the URI encoding is not affected (see the comparison above).
+- **Checks:**
+  - frontend: ESLint, Prettier and TypeScript clean; Vitest **32 passed** (`it.each` for 502 and 504); build OK;
+  - backend: ruff clean; pytest 141 passed; with CI's environment variables 125 passed, 16 skipped;
+  - the frontend container was rebuilt and answers 200.
+- **Docs:** README (no frontend restart needed after rebuilding the API), PROGRESS, STUDY_GUIDE (new question, 502 instead of 504, 32 frontend tests), GLOSSARY ("DNS resolver"; 502/504 updated), ADR-014 (update note).

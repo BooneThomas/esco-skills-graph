@@ -52,6 +52,7 @@ backend changes.
 - **Measured with the containers:**
   - Neo4j stopped: the API answered 503 with our JSON.
   - API container stopped: nginx answered 504 with an HTML page. That is why 504 is mapped too.
+  - Update (Phase 11): since nginx re-resolves the API through Docker's DNS, a stopped API gives 502 ("api could not be resolved") after about 4 s; 502 was already mapped, so the UI text did not change.
 - In normal use the UI cannot cause a 404 or 422, because every URI comes from a search result. These cases are covered by unit tests and can be shown via Swagger.
 
 **7. Ordering of the learning path.** The frontend shows the backend's ranking unchanged (rank, proximity, closest current skill, reason). It never re-sorts, so the ranking logic stays in one place (ADR-008).
