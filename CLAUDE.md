@@ -6,7 +6,8 @@ imported into Neo4j and exposed through a FastAPI backend with three core endpoi
 (related skills, skill gap, learning path). A benchmark compares Neo4j multi-hop
 traversals against PostgreSQL recursive CTEs. A React + Cytoscape.js frontend comes later.
 Everything runs with Docker Compose. Owner: Thomas (student), who must be able to
-explain and defend every decision.
+explain and defend every decision in his interview with TechWolf on Friday
+27 November 2026.
 
 ## Session start
 1. Read `docs/PROGRESS.md` to find the current phase.
@@ -36,3 +37,4 @@ explain and defend every decision.
 ## Language
 - Chat with Thomas in Dutch.
 - All files, code, comments, docs and commit messages in English.
+  Exception (student's request): `docs/STUDY_GUIDE.md` is written in Dutch.

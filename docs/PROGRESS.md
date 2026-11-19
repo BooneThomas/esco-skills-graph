@@ -2,6 +2,15 @@
 
 > Checklist of all phases and tasks. Updated after each task is completed.
 
+**Interview:** TechWolf, Friday 27 November 2026. Backend phases 1–7 are done and pushed (CI green).
+**Order agreed with the student:** interview study guide (`docs/STUDY_GUIDE.md`, in Dutch) first, frontend (phases 8–10) after that.
+
+## Interview Study Guide (before the frontend)
+- [x] `docs/STUDY_GUIDE.md` (Dutch): pitches, architecture, ADR summary, model answers, weaknesses, key numbers, demo script, phrases
+- [x] ADR-001 / ADR-002 corrected where they contradicted the measurements or the code (update sections)
+- [ ] Student: test the demo script via Swagger UI (only curl was tested)
+- [ ] Student: prepare "how does this relate to TechWolf" (not in the repo)
+
 ---
 
 ## Phase 0: Repository & Infrastructure Setup ✅
@@ -93,7 +102,7 @@
 - [x] Write API/router tests (`test_errors_and_validation.py`)
 - [x] Ensure ruff passes clean (backend + scripts)
 - [x] Ensure all tests pass with ≥80% coverage (97% local, 96% without databases)
-- [x] Update CI pipeline (scripts lint, Neo4j service container, coverage gate) — green status to be confirmed by the student after push
+- [x] Update CI pipeline (scripts lint, Neo4j service container, coverage gate) — GitHub Actions green, verified by the student after push
 - [x] Add neighbourhood endpoint
 - [x] Update README.md
 - [x] ADR-010 (test strategy), ADR-011 (auto-commit reads)
