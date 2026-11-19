@@ -14,6 +14,9 @@ export default defineConfig({
     proxy: {
       '/api': 'http://localhost:8000',
     },
+    // The Results tab imports ../benchmark/results/ (outside frontend/); allow the
+    // dev server to read the repository root, nothing above it (ADR-015).
+    fs: { allow: ['..'] },
   },
   test: {
     environment: 'node', // our tests are pure functions + a mocked fetch: no browser needed

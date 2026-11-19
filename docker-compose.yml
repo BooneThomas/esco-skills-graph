@@ -123,8 +123,10 @@ services:
   # ---------------------------------------------------------------------------
   frontend:
     build:
-      context: ./frontend
-      dockerfile: Dockerfile
+      # Repository root as context: the Results tab bundles benchmark/results/ (ADR-015).
+      # The root .dockerignore keeps the context small (frontend/ + benchmark/results/ only).
+      context: .
+      dockerfile: frontend/Dockerfile
     container_name: skills-frontend
     ports:
       - "3000:80"

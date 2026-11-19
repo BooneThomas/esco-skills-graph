@@ -1,0 +1,8 @@
+# Used by builds whose context is the repository root: the frontend image (Phase 10).
+# Allow-list: ignore everything, then let through only what the frontend build needs.
+# (The backend image uses ./backend as its context and is not affected.)
+*
+!frontend/
+!benchmark/results/
+frontend/node_modules/
+frontend/dist/
