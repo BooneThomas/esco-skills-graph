@@ -299,3 +299,15 @@ The build context is the folder whose files Docker may copy into an image (`cont
 
 ## Ratio / speed factor (benchmark)
 Our ratio is the PostgreSQL median divided by the Neo4j median. Above 1, Neo4j is faster: 1.24 means PostgreSQL needs 24% more time. Below 1, PostgreSQL is faster: 0.51 means Neo4j needs about 1.96× as long. Within 5% of 1, the tab calls it "about equal" instead of declaring a winner on noise.
+
+## Smoke test
+A quick check that the system starts and its main paths work end-to-end, without testing every detail. Example (Phase 11): start from a clean copy, run `scripts/demo_setup.py`, call the API and open the three tabs. If smoke comes out, there is no point in deeper testing.
+
+## Health check and startup order
+A health check is a command Docker runs regularly to decide whether a container is "healthy", e.g. "does Neo4j's web port answer?". `depends_on: condition: service_healthy` makes the API container wait for that. It is not a full guarantee: Neo4j's Bolt port can open a little later. That is why `demo_setup.py` also waits for a real Neo4j connection and for `/api/v1/health`, and why the API answers 503 instead of crashing when Neo4j is not reachable.
+
+## Docker Compose project
+Compose groups the containers, networks and volumes of one `docker-compose.yml` under a project name, by default the folder name (`esco-skills-graph`). Volume names get it as a prefix: `esco-skills-graph_neo4j_data`. The Phase 11 clean-start test ran as the separate project `esco-fresh-test`, with its own empty volumes, so `down -v` there could not touch the real data.
+
+## Clean clone test
+Checking that the project works for someone who has nothing but the repository: no local caches, no data in the database, no installed packages besides the stated prerequisites. It catches files that were never committed, steps that were never documented, and dependencies that are only on the developer's machine. (Example from Phase 8: a gitignore rule silently hid `frontend/src/lib/`.)

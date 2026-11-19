@@ -53,7 +53,7 @@
 │  │          │    │              │    │                  │    │
 │  │  React   │───▶│  FastAPI     │───▶│  Neo4j           │    │
 │  │ Frontend │    │  Backend     │    │  (graph DB)      │    │
-│  │ :5173    │    │  :8000       │    │  :7474 / :7687   │    │
+│  │ :3000*   │    │  :8000       │    │  :7474 / :7687   │    │
 │  │          │    │              │    │                  │    │
 │  └──────────┘    │              │    └──────────────────┘    │
 │                  │              │                            │
@@ -68,6 +68,7 @@ Data flow:
 1. ESCO CSV files → Python import script → Neo4j (primary store)
 2. ESCO CSV files → Python import script → PostgreSQL (benchmark baseline)
 3. User opens frontend → React app fetches from FastAPI endpoints
+   (*Docker: nginx on :3000 serves the app and proxies /api; development: Vite on :5173 — Phase 8)
 4. FastAPI executes Cypher queries against Neo4j → returns JSON
 5. Benchmark harness runs same logical queries against both DBs → stores results as JSON/CSV
 ```
@@ -1635,7 +1636,7 @@ esco-skills-graph/
 
 **Goal:** Everything runs with one command, demo-ready, documented.
 
-**Tasks:**
+> **As built (Phase 11):** `scripts/demo_setup.py` (Python instead of `.sh`/`.ps1`: same on Windows and Linux) runs `docker compose up -d --build`, waits for Neo4j and the API, imports only when Neo4j is empty, verifies, waits for the frontend and opens the browser. Verified from zero in a clean copy of the repository (separate Compose project, empty volumes): import + 24/24 checks, frontend and API working, 63 s with Docker's layer cache. Data persistence verified (`down` + `up` keeps 13,939 skills and 126,051 PostgreSQL rows). The demo walkthrough (3 scenarios) is in README "Demo Walkthrough" and in detail in `docs/STUDY_GUIDE.md` §7; **screenshots are left to the student** (no browser available to the agent). No new features; unused/duplicate items were reported to the student before any removal.
 
 - [ ] Verify `docker compose up --build` starts all services and the system is usable end-to-end
 - [ ] Create `scripts/demo_setup.sh` (or `.ps1` / `.py`):

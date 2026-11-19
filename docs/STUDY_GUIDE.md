@@ -2,7 +2,7 @@
 
 > Alles hieronder komt uit de repo: code, ADR-001 t/m ADR-011, `docs/BUILD_LOG.md`, `docs/BENCHMARK.md`.
 > Waar iets **niet** uit de repo te halen is, staat **[NIET IN DE REPO]**. Bereid dat zelf voor of zeg het eerlijk.
-> Stand: backend fases 1–7 klaar, CI groen. Frontend met drie tabs: Graph Explorer (Phase 8), Skill Gap & Learning Path (Phase 9) en Benchmark Results (Phase 10).
+> Stand: backend fases 1–7 klaar, CI groen. Frontend met drie tabs: Graph Explorer (Phase 8), Skill Gap & Learning Path (Phase 9) en Benchmark Results (Phase 10). Phase 11 (afwerking): één commando om alles te starten (`python scripts/demo_setup.py`), en een test vanaf nul geslaagd.
 
 ---
 
@@ -63,6 +63,7 @@ React-frontend (http://localhost:3000)
 Eindgebruiker in de browser
 
 Apart: PostgreSQL 16 met dezelfde data, alleen voor de benchmark (scripts/import_postgres.py, run_benchmark.py)
+Starten: python scripts/demo_setup.py = docker compose up -d --build → wachten op Neo4j en de API → importeren als Neo4j leeg is → controleren → browser openen
 ```
 
 **Eén request, stap voor stap** (bijvoorbeeld de skill gap):
@@ -151,6 +152,21 @@ Apart: PostgreSQL 16 met dezelfde data, alleen voor de benchmark (scripts/import
 **Hoe beheer je de state in de tab Skill Gap?**
 > Eén component, `SkillGapTab`, houdt alles bij: het beroep, de lijst "my skills", en per API-call één toestand: idle, loading, success of error. Dat is in TypeScript een discriminated union, dus "laden en mislukt tegelijk" kan niet. De lijst pas ik aan met pure functies die een nieuwe array teruggeven, zodat React de wijziging ziet. Wijzig je de invoer, dan verdwijnen de resultaten, en een teller zorgt dat een laat antwoord op een oude vraag genegeerd wordt.
 
+**Wat gebeurt er als iemand de repo kloont en `docker compose up` doet?**
+> 1. Compose bouwt twee eigen images: de API (Python + FastAPI) en de frontend (Node bouwt de app, nginx serveert ze). Daarnaast haalt het de vastgezette Neo4j- en PostgreSQL-images op.
+> 2. Neo4j en PostgreSQL starten met lege volumes. De API wacht tot hun health check groen is.
+> 3. De database is dan nog leeg: de ESCO-CSV's staan niet in git. Je downloadt ze manueel en importeert ze met `scripts/import_neo4j.py`. `scripts/demo_setup.py` doet het starten, wachten, importeren en controleren in één keer, maar alleen als Neo4j leeg is.
+>
+> Getest in een schone kopie: alles klaar in 63 s, met de Docker-cache.
+
+**Hoe los je het probleem van de opstartvolgorde op (de API heeft Neo4j nodig)?**
+> Op drie niveaus:
+> - Compose: `depends_on` met `condition: service_healthy`, dus de API start pas als Neo4j's health check slaagt.
+> - De API: de driver verbindt pas bij de eerste query, en als Neo4j toch weg is, geeft de API een 503 in plaats van te crashen.
+> - `demo_setup.py`: dat wacht op een echte Neo4j-verbinding en op `/api/v1/health` voor het importeert.
+>
+> Een health check alleen is niet genoeg: de web-poort van Neo4j kan open zijn terwijl de Bolt-poort nog niet klaar is.
+
 **Waarom haalt de tab Benchmark Results zijn cijfers niet uit de API?**
 > De resultaten veranderen niet terwijl de app draait. Daarom importeer ik de resultaatbestanden bij de build: dan is er geen backendwijziging nodig, en elk getal komt rechtstreeks uit `benchmark/results/`. Uit het JSON-bestand haal ik alleen `metadata` en `summary`, zodat Vite de grote lijst ruwe metingen weglaat (tree-shaking). De samenvattende zinnen ("Neo4j sneller in 1 van de 15") worden berekend door geteste functies. Het nadeel: na een nieuwe benchmarkrun moet de frontend opnieuw gebouwd worden.
 
@@ -191,6 +207,9 @@ Apart: PostgreSQL 16 met dezelfde data, alleen voor de benchmark (scripts/import
 | Geen authenticatie, rate limiting of caching; CORS alleen voor localhost | "Bewust buiten scope; nodig vóór productie." |
 | Alleen Engels | "ADR-003: meertalig zou de RDF-download vragen." |
 | De tab Benchmark Results is statisch: na een nieuwe run moet de frontend opnieuw gebouwd worden | "Bewust: geen backendwijziging, en elk cijfer komt rechtstreeks uit de resultaatbestanden." |
+| De import draait op de host: je hebt Python 3.12 en de Neo4j-driver nodig, niet alleen Docker | "Bewust: de CSV's staan op je schijf, niet in een image. Een import-container zou de volgende stap zijn." |
+| Dezelfde lijst Python-dependencies staat op drie plaatsen (pyproject, Dockerfile, CI) | "Gezien bij de afwerking; ze samenvoegen tot één bron is de volgende opruimstap." |
+| Geen screenshots in de repo | "De demo is beschreven en getest; screenshots maak ik zelf in de browser." |
 | Geen echte grafieken (Recharts), alleen tabellen met balken | "De exacte cijfers staan ernaast; een grafiekbibliotheek zou de bundle nog groter maken." |
 | Geen URL per tab; "my skills" alleen via zoeken toe te voegen, niet bewaard bij herladen | "Klein gehouden; een router en localStorage zouden de volgende stap zijn." |
 | Een 422 kan de UI zelf niet veroorzaken; de afhandeling is alleen unit-getest | "Elke URI komt uit een zoekresultaat; in Swagger toon ik de 422." |
@@ -253,6 +272,15 @@ Apart: PostgreSQL 16 met dezelfde data, alleen voor de benchmark (scripts/import
 - Frontend: 31 Vitest-tests (API-client 6, graafomzetting 5, fouten/profiel/opmaak 11, benchmarkdata 9); ESLint, Prettier en TypeScript zonder fouten.
 - Frontend-image: 74,5 MB; JavaScript-bundle 640 kB (geminificeerd).
 
+**Systeem (gemeten in Phase 11)**
+- Start vanaf nul (schone kopie, lege volumes) met `demo_setup.py`: 63 s, inclusief een import van 20,9 s en 24/24 checks. Docker had de image-lagen al in zijn cache; op een nieuwe machine komen de downloads erbij.
+- RAM in rust: Neo4j 862 MiB, API 73 MiB, PostgreSQL 42 MiB, frontend 9 MiB.
+- Schijf:
+  - volumes: Neo4j-data 566 MB, PostgreSQL-data 324 MB;
+  - eigen images: API 251 MB, frontend 74,5 MB;
+  - basis-images: Neo4j 930 MB, PostgreSQL 420 MB.
+- Persistentie: na `docker compose down` + `up` waren alle 13.939 skills en 126.051 PostgreSQL-rijen er nog.
+
 **Wat de tab Benchmark Results berekent** (uit de bestanden van de Phase 6-run)
 - Warm: Neo4j sneller in 1 van de 15 vergelijkingen (co-occurrence groot, 1,24×), PostgreSQL in 14.
 - RELATED_TO: PostgreSQL 1,50–1,95× sneller.
@@ -268,7 +296,7 @@ Apart: PostgreSQL 16 met dezelfde data, alleen voor de benchmark (scripts/import
 De hele demo loopt via de **frontend** op http://localhost:3000. **Swagger UI** (http://localhost:8000/docs) is deel B: kort, om te tonen wat de UI zelf niet kan veroorzaken (een 422) en dat de API ook zonder frontend werkt.
 
 **Vooraf (thuis, de dag ervoor):**
-- `docker compose up -d` draaien (Neo4j, PostgreSQL, API, frontend) en de data controleren met `python scripts/verify_import.py` (24/24).
+- `python scripts/demo_setup.py` draaien: dat start alles, importeert alleen als Neo4j leeg is, en opent de frontend. Controleer daarna de data met `python scripts/verify_import.py` (24/24).
 - De hele demo één keer doorlopen: zo is Neo4j warm (de eerste query na een herstart kost ~0,7 s) en weet je zeker dat alles werkt.
 - **Wat getest is:**
   - stappen 1–9 heb jij in de browser getest (Phase 8);

@@ -1326,3 +1326,123 @@ cd frontend && npm run lint && npm run format:check && npm run typecheck && npm 
 
 5. **If you had to add a new measurement (e.g. memory usage), how would you add it to the tab?**
    → First measure it in `scripts/run_benchmark.py` and write it to the result files (e.g. an extra column `memory_mb` in the summary). Then add the field to `BenchRow` and `parseCsv`, add a column or a bar per row in `BenchmarkResults`, and add a test in `benchmark.test.ts`. Finally rebuild the frontend. Nothing is typed by hand, so the numbers stay traceable to the run that produced them.
+
+---
+
+## Phase 11 — Final Polish
+
+### Scope (student's rules)
+- **No new features:** only what the plan lists for Phase 11 (end-to-end check, demo setup script, volume persistence, demo walkthrough, README, lint, tests, docs review).
+- **Report before removing:** unused, duplicate or outdated items are listed below and **not removed** until the student decides.
+
+### What Was Done
+- **`scripts/demo_setup.py`** (plan task; Python instead of `.sh`/`.ps1`, so it runs the same on Windows and Linux):
+  1. `docker compose up -d --build`;
+  2. wait for a real Neo4j connection and for `GET /api/v1/health` (polling every 3 s, at most 240 s);
+  3. if Neo4j holds 0 skills: check `data/` (`verify_files`), run `import_neo4j.main()` and `verify_import.main()`;
+  4. wait for the frontend, then open the browser (`--no-browser`, `--no-build`).
+- **README**, after testing every command:
+  - "has two tabs … A third tab" became "three tabs";
+  - Python is now listed as **required** for the import (it runs on the host);
+  - a separate step `pip install neo4j==5.27.0`;
+  - `demo_setup.py` as the one-command start, with the manual commands next to it;
+  - volume persistence explained (`down` keeps data, `down -v` deletes it);
+  - required ports listed; a Windows `copy` variant;
+  - `psycopg2-binary` added for the benchmark;
+  - a new "Demo Walkthrough" section with the 3 scenarios of the plan;
+  - STUDY_GUIDE added to the documentation table.
+- **`backend/pyproject.toml`:** `ruff==0.8.6` added to the dev extras. In a clean virtual environment, `pip install -e ".[dev]"` worked and the 139 tests passed, but `python -m ruff` gave "No module named ruff", so the README's lint commands failed. The version is the same as in CI.
+- **Outdated texts fixed:**
+  - `backend/tests/test_health.py` docstring ("Phase 0 — placeholder");
+  - `CLAUDE.md` ("Phases 8–12 only start when…", now the current status);
+  - the PROJECT_PLAN architecture diagram (the frontend is on :3000 in Docker, :5173 in development).
+- **Docs:**
+  - PLAN Phase 11 "as built";
+  - PROGRESS (Phase 10 browser test ticked; Phase 11);
+  - GLOSSARY (4 terms);
+  - STUDY_GUIDE (`demo_setup` in the demo, system numbers, 2 new questions, 3 weaknesses).
+
+### Checks and Results (real)
+- **Clean start from zero:**
+  - **Method:** a copy of every file that will be committed (`git ls-files -co --exclude-standard`, so no `node_modules`, `.env` or caches) plus the ESCO CSVs, run as the separate Compose project `esco-fresh-test` with its own empty volumes. The real stack was stopped with `docker compose down` (**without** `-v`) first, because the container names are fixed.
+  - **Result:** `python scripts/demo_setup.py --no-browser` exited with 0 after **63 s**. It reported "Neo4j is empty: importing", the import took 20.9 s, the verification gave 24/24, and the frontend answered 200.
+  - Search, the learning path (107 items, #1 "computer programming") and the bundled benchmark data all worked through nginx.
+  - Docker had the image layers cached; on a new machine the image, pip and npm downloads come on top.
+  - Afterwards only `esco-fresh-test` was removed with `down -v`; the real volumes were checked to still exist.
+- **Persistence:** after the real stack was restarted, `demo_setup.py` reported "Neo4j already holds 13939 skills: import skipped", and PostgreSQL still had 126,051 `occupation_skill_relations` rows.
+- **Git hygiene:**
+  - 121 tracked files; the largest is `benchmark/results/benchmark_results.json` (263,878 bytes);
+  - no `.env`, no `data/*.csv`, no `node_modules`, `dist`, `__pycache__` or `.coverage`;
+  - the only "passwords" are the local defaults (`skillsgraph`, `benchmark`, `testpassword`), deliberately in `.env.example`, `docker-compose.yml` and the README.
+- **ADR consistency:** 15 ADRs plus the template. Every `ADR-0xx-name.md` reference in the repository points to an existing file, and every relative link in README and docs resolves.
+- **Study guide numbers checked against the repo:**
+  - backend tests per layer 48 / 63 / 12 / 16 (re-collected);
+  - frontend 31; coverage 96.8%;
+  - no outdated numbers left (searched for 606 / 614 kB, 74,4 MB, "11/22 frontend", "13/14 in totaal").
+- **Lint and tests:** ruff (backend and scripts) clean; ESLint, Prettier and TypeScript clean; pytest 139 passed; Vitest 31 passed.
+- **Measured footprint** (Phase 11 question 4):
+  - RAM at rest after a few requests: Neo4j 862 MiB, API 73 MiB, PostgreSQL 42 MiB, frontend 9 MiB (the test Neo4j, used only for tests, 412 MiB);
+  - volumes: Neo4j data 566 MB, PostgreSQL data 324 MB;
+  - images: API 251 MB, frontend 74.5 MB, `neo4j:5.26.33-community` 930 MB, `postgres:16-alpine` 420 MB.
+
+### Found and NOT Removed — Waiting for the Student's Decision
+
+| # | Item | Why it is a candidate | Proposal |
+|---|---|---|---|
+| 1 | `pytest-asyncio` (dev dependency, CI, pyproject `asyncio_mode`) | No async test exists | Remove the package and its two config lines |
+| 2 | `psycopg2-binary` in the backend's runtime dependencies and API image | The API never uses PostgreSQL; only the host scripts do | Remove it from the API; keep it as a documented host requirement for the benchmark |
+| 3 | `postgres_*` settings and `postgres_dsn` in `backend/app/config.py` | Never read by the API | Remove |
+| 4 | API service in `docker-compose.yml`: `POSTGRES_*` variables and `depends_on: postgres` | The API does not use PostgreSQL, yet it waits for it | Remove, so the API starts without PostgreSQL |
+| 5 | The Python dependency list exists 3 times (`pyproject.toml`, `backend/Dockerfile`, CI) | Duplication: they can drift apart | Install from `pyproject.toml` in the Dockerfile and in CI |
+| 6 | `scripts/download_esco.py` | The name suggests a download, but it only verifies files | Keep (the plan's name), or rename to `verify_esco_files.py` |
+| 7 | Plan §5.7 `GET /benchmark/results` | Never built (ADR-015) | Keep it in the plan with its "not built" note |
+
+Items 1–5 change dependencies and Docker/CI, so they need a rebuild plus CI to verify. Doing them is a separate, small commit after the student's decision.
+
+### Deviations From the Plan
+- **Demo setup script in Python**, not shell: one script for Windows and Linux.
+- **Screenshots:** not made (no browser available to the agent). This is a task for the student (`docs/screenshots/`).
+- **Demo walkthrough:** in the README (English, 3 scenarios) and the study guide (Dutch, step by step), not in a separate file.
+
+### Problems Met and Solutions
+- **The README promised `ruff`,** but the dev extras did not install it. Found only by running the README's commands in a clean virtual environment.
+- **The fixed container names** (`container_name: skills-*`) prevent running two copies side by side. The clean test therefore needed the real stack to be stopped (without `-v`).
+
+### How to Run / Test
+```bash
+pip install neo4j==5.27.0
+python scripts/demo_setup.py            # start, import if empty, verify, open http://localhost:3000
+docker compose down && docker compose up -d    # data stays (named volumes); `down -v` would delete it
+```
+
+### Student Check — 5 Questions
+
+1. **Walk me through what happens when someone clones the repo and runs `docker compose up`.**
+   → Compose builds the API image (Python, FastAPI) and the frontend image (Node builds the app, nginx serves it), and pulls the pinned Neo4j and PostgreSQL images. It creates the named volumes and starts Neo4j and PostgreSQL; the API waits for their health checks, and the frontend starts after the API. The database is then still empty: the ESCO CSVs are not in git, so they are downloaded manually into `data/` and imported with `scripts/import_neo4j.py`. `scripts/demo_setup.py` does start, wait, import (only if empty), verify and browser in one go. Tested from zero: 63 s with the Docker cache.
+
+2. **How do you handle the startup order problem (API needs Neo4j to be ready)?**
+   → On three levels:
+   - Compose: `depends_on: condition: service_healthy`, using Neo4j's HTTP health check;
+   - the API: the driver connects only on the first query, and an unreachable Neo4j becomes a 503, not a crash;
+   - `demo_setup.py`: it waits for a real Bolt connection and for `/api/v1/health` before importing.
+
+   A health check alone is not enough, because the HTTP port can be up before Bolt is ready.
+
+3. **What would you change if you had another week?**
+   - Do the clean-up list above (unused PostgreSQL settings in the API, one source for dependencies).
+   - Run the import in a container, so only Docker is needed.
+   - A benchmark with concurrent clients and integer keys in PostgreSQL.
+   - Component tests for the frontend; URLs per tab.
+   - Validate the co-occurrence threshold with real users.
+
+4. **How much disk space does the full system use? How much RAM?**
+   → Measured:
+   - RAM at rest about 1 GB, mostly Neo4j (862 MiB; heap max 1 GB plus page cache 512 MB configured), then API 73 MiB, PostgreSQL 42 MiB, frontend 9 MiB;
+   - disk: data volumes 566 MB (Neo4j) and 324 MB (PostgreSQL), and images of about 1.7 GB in total (Neo4j 930 MB, PostgreSQL 420 MB, API 251 MB, frontend 74.5 MB).
+
+5. **If someone wanted to add a new ESCO language, what would need to change?**
+   - Download that language's CSV package (one language per package, ADR-003).
+   - `LANGUAGE` in `scripts/download_esco.py` sets the file suffix (`_en`).
+   - The import stores one `preferredLabel` per node, so for several languages at once the model needs per-language properties (e.g. `preferredLabel_nl`), or separate label nodes.
+   - The full-text indexes (one per language analyser), the API (a `lang` parameter) and the frontend texts would follow.
+   - The URIs stay the same in every language, so the relationships do not change.

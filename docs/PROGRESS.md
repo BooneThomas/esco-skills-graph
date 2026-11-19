@@ -134,7 +134,7 @@
 - [x] Test manually IN A BROWSER: full demo (STUDY_GUIDE §7), incl. 503 with Neo4j stopped — done by the student
 - [x] ADR-014; STUDY_GUIDE: full demo via the frontend
 
-## Phase 10: Frontend — Results Tab ✅ (browser check by student pending)
+## Phase 10: Frontend — Results Tab ✅ (tested in the browser by the student)
 - [x] Create `BenchmarkResults` component — tables + CSS bars, no Recharts (ADR-015)
 - [x] Data from the committed result files at build time (no endpoint, no hand-typed numbers)
 - [x] Show conclusion, limitations and "absolute times differ per session" (computed drift)
@@ -143,18 +143,22 @@
 - [x] Style the tab
 - [x] Tests: `benchmark.test.ts` (9); 31 frontend tests in total
 - [x] Docker: build context = repo root, root `.dockerignore`; dev server `fs.allow`
-- [ ] Test manually IN A BROWSER: Results tab (STUDY_GUIDE §7 step 16) — **student**
+- [x] Test manually IN A BROWSER: Results tab (STUDY_GUIDE §7 step 16) — done by the student
 - [x] ADR-015; STUDY_GUIDE updated
 
-## Phase 11: Final Polish
-- [ ] Verify `docker compose up --build` works end-to-end
-- [ ] Create demo setup script
-- [ ] Verify data volume persistence
-- [ ] Create demo walkthrough with screenshots
-- [ ] Final README review
-- [ ] Final linting pass
-- [ ] Final test pass
-- [ ] Review all docs
+## Phase 11: Final Polish ✅ (student: screenshots + own clean-clone test pending)
+- [x] Verify `docker compose up --build` works end-to-end — clean copy, separate Compose project, empty volumes: import + 24/24 checks, API + frontend OK
+- [x] Create demo setup script (`scripts/demo_setup.py`)
+- [x] Verify data volume persistence (`down` + `up`: 13,939 skills, 126,051 PostgreSQL rows kept)
+- [x] Create demo walkthrough (README "Demo Walkthrough" + STUDY_GUIDE §7)
+- [ ] Screenshots in `docs/screenshots/` — **student** (no browser available to the agent)
+- [x] Final README review (tested the commands; fixed: three tabs, Python required for the import, driver install step, ports, Windows `copy`, `psycopg2` for the benchmark, `ruff` missing from dev extras)
+- [x] Final linting pass (ruff backend + scripts, ESLint, Prettier, TypeScript)
+- [x] Final test pass (139 backend, 31 frontend; `pip install -e ".[dev]"` + tests in a clean venv)
+- [x] Review all docs (ADR references, links, numbers in the study guide, stale texts)
+- [x] Check git for secrets, data and large files (none; only local default passwords, documented)
+- [ ] Clean clone from GitHub + `docker compose up` on the student's machine — **student**
+- [ ] Removal candidates (unused/duplicate) — **waiting for the student's decision** (see BUILD_LOG Phase 11)
 
 ## Phase 12: Study Guide (one Dutch guide: `docs/STUDY_GUIDE.md`)
 - [x] Delete the unused `STUDY_GUIDE.en.md` / `STUDY_GUIDE.nl.md` templates (student's decision)
