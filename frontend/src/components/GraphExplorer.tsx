@@ -2,6 +2,7 @@ import cytoscape, { type Core, type EventObject, type StylesheetJson } from 'cyt
 import { useEffect, useRef, useState } from 'react';
 import { getNeighbourhood } from '../api/client';
 import { toElements } from '../lib/graphElements';
+import { runLayout, setHover } from '../lib/graphLayout';
 import type { GraphNode, NeighbourhoodResponse, SkillBase } from '../types';
 import { ErrorMessage } from './ErrorMessage';
 
@@ -11,22 +12,36 @@ interface Props {
 }
 
 // CSS-like styling: selectors (classes from toElements) -> visual properties.
+// Readability (Phase 11 fix): only skill labels are always visible, cut off with "…" when
+// long; occupation labels and edge labels appear on hover (class `hover`, set by
+// setHover) or when the element is selected. Labels sit under the node on a light
+// background, so a line or another node behind them does not make them unreadable.
 const STYLE: StylesheetJson = [
   {
     selector: 'node',
     style: {
-      label: 'data(label)',
       'font-size': 9,
-      'text-wrap': 'wrap',
-      'text-max-width': '90px',
+      'text-valign': 'bottom',
+      'text-margin-y': 3,
+      'text-background-color': '#ffffff',
+      'text-background-opacity': 0.85,
+      'text-background-padding': '1px',
       width: 18,
       height: 18,
     },
   },
-  { selector: 'node.skill', style: { 'background-color': '#2f6fb3' } },
+  {
+    selector: 'node.skill',
+    style: {
+      'background-color': '#2f6fb3',
+      label: 'data(label)',
+      'text-wrap': 'ellipsis', // a long skill name ends in "…" instead of a wide block
+      'text-max-width': '110px',
+    },
+  },
   {
     selector: 'node.occupation',
-    style: { 'background-color': '#d08a1c', shape: 'round-rectangle' },
+    style: { 'background-color': '#d08a1c', shape: 'round-rectangle' }, // no label by default
   },
   {
     selector: 'node.center',
@@ -36,6 +51,20 @@ const STYLE: StylesheetJson = [
       'border-width': 3,
       'border-color': '#111',
       'font-weight': 'bold',
+      'text-wrap': 'wrap', // the centre always shows its full name
+      'text-max-width': '160px',
+    },
+  },
+  {
+    // hovered node: full label, also for occupations; drawn above the others
+    selector: 'node.hover',
+    style: {
+      label: 'data(label)',
+      'text-wrap': 'wrap',
+      'text-max-width': '160px',
+      'z-index': 10,
+      'border-width': 2,
+      'border-color': '#111',
     },
   },
   {
@@ -44,12 +73,16 @@ const STYLE: StylesheetJson = [
       width: 1.5,
       'curve-style': 'bezier',
       'target-arrow-shape': 'triangle', // arrows show the direction stored in Neo4j
-      label: 'data(label)',
       'font-size': 7,
-      color: '#555',
+      color: '#333',
       'text-rotation': 'autorotate',
+      'text-background-color': '#ffffff',
+      'text-background-opacity': 0.85,
+      'text-background-padding': '1px',
     },
   },
+  // edge label ("requires (optional)") only on hover or selection
+  { selector: 'edge.hover, edge:selected', style: { label: 'data(label)', width: 2.5 } },
   { selector: 'edge.related', style: { 'line-color': '#2f6fb3', 'target-arrow-color': '#2f6fb3' } },
   {
     selector: 'edge.requires',
@@ -113,10 +146,9 @@ export function GraphExplorer({ center, onNavigate }: Props) {
     if (!cy || !data) return;
     cy.elements().remove();
     cy.add(toElements(data));
-    // 'circle' gives every node a fixed start position (by order), so the force-directed
-    // 'cose' layout starts from the same place each time instead of from random positions.
-    cy.layout({ name: 'circle' }).run();
-    cy.layout({ name: 'cose', randomize: false, animate: false, padding: 20 }).run();
+    // 'circle' gives every node a fixed start position (by order), then the force-directed
+    // 'cose' layout spreads them out with roomier settings (lib/graphLayout.ts).
+    runLayout(cy);
   }, [data]);
 
   // 4. Clicks: show details; a skill that is not the centre becomes the new centre.
@@ -136,6 +168,20 @@ export function GraphExplorer({ center, onNavigate }: Props) {
       cy.off('tap', 'node', onTap);
     };
   }, [data, onNavigate]);
+
+  // 5. Hover: show the hidden labels (occupation, edges) of what the mouse is over.
+  useEffect(() => {
+    const cy = cyRef.current;
+    if (!cy) return;
+    const over = (event: EventObject) => setHover(event.target, true);
+    const out = (event: EventObject) => setHover(event.target, false);
+    cy.on('mouseover', 'node, edge', over);
+    cy.on('mouseout', 'node, edge', out);
+    return () => {
+      cy.off('mouseover', 'node, edge', over);
+      cy.off('mouseout', 'node, edge', out);
+    };
+  }, []);
 
   const skills = data?.nodes.filter((n) => n.type === 'Skill').length ?? 0;
   const occupations = data?.nodes.filter((n) => n.type === 'Occupation').length ?? 0;
@@ -165,7 +211,7 @@ export function GraphExplorer({ center, onNavigate }: Props) {
       {data && (
         <p className="muted">
           {skills} skills (blue) · {occupations} occupations (orange) · {data.edges.length} edges.
-          Click a blue skill to re-centre.
+          Click a blue skill to re-centre. Hover a node or edge to see its label.
         </p>
       )}
       <div ref={containerRef} className="graph" aria-label="Skill graph" />
