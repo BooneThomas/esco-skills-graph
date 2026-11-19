@@ -152,3 +152,151 @@ h2 {
 footer {
   margin-top: 1.5rem;
 }
+
+/* --- Phase 9: tabs, errors, skill gap, learning path --------------------------------- */
+.tabs {
+  display: flex;
+  gap: 0.25rem;
+  margin-top: 0.75rem;
+  border-bottom: 1px solid #ccc;
+}
+
+.tabs button {
+  border: 1px solid #ccc;
+  border-bottom: none;
+  background: #eceef1;
+  padding: 0.4rem 0.9rem;
+  cursor: pointer;
+  border-radius: 6px 6px 0 0;
+}
+
+.tabs button[aria-selected='true'] {
+  background: #fff;
+  font-weight: bold;
+}
+
+.error-box {
+  border: 1px solid #b00020;
+  background: #fdecee;
+  color: #6b0013;
+  padding: 0.5rem 0.75rem;
+  border-radius: 6px;
+  margin: 0.5rem 0;
+}
+
+.error-box p {
+  margin: 0.25rem 0;
+}
+
+.form h2 {
+  margin-top: 0.75rem;
+}
+
+.chips {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.chips li {
+  background: #eef3fa;
+  border: 1px solid #c8d6ea;
+  border-radius: 999px;
+  padding: 0.15rem 0.3rem 0.15rem 0.6rem;
+}
+
+.chips button {
+  border: none;
+  background: none;
+  cursor: pointer;
+  font-size: 1rem;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.actions button {
+  padding: 0.45rem 0.9rem;
+  cursor: pointer;
+}
+
+.layout-even {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+@media (max-width: 900px) {
+  .layout-even {
+    grid-template-columns: 1fr;
+  }
+}
+
+.coverage {
+  margin: 0.4rem 0;
+}
+
+.bar {
+  height: 10px;
+  background: #e6e6e6;
+  border-radius: 5px;
+  overflow: hidden;
+}
+
+.bar-fill {
+  height: 100%;
+  background: #2e7d32;
+}
+
+.skill-list.missing li {
+  color: #b00020;
+}
+
+.skill-list.covered li {
+  color: #2e7d32;
+}
+
+.path {
+  padding-left: 0;
+  list-style: none;
+  max-height: 700px;
+  overflow-y: auto;
+}
+
+.path-item {
+  border-left: 4px solid #999;
+  padding: 0.35rem 0.6rem;
+  margin: 0.4rem 0;
+  background: #fafafa;
+}
+
+.path-item.tier-esco {
+  border-left-color: #2f6fb3;
+}
+
+.path-item.tier-cooccurrence {
+  border-left-color: #6a8a2a;
+}
+
+.rank {
+  color: #666;
+}
+
+.reason {
+  font-size: 0.9rem;
+}
+
+.badge-essential {
+  background: #b00020;
+}
+
+.badge-optional {
+  background: #777;
+}

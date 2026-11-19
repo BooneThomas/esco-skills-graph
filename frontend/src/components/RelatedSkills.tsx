@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { ApiError, getRelatedSkills } from '../api/client';
+import { getRelatedSkills } from '../api/client';
 import type { RelatedSkill, RelatedSource, SkillBase } from '../types';
+import { ErrorMessage } from './ErrorMessage';
 
 interface Props {
   center: SkillBase;
@@ -18,7 +19,8 @@ export function RelatedSkills({ center, onNavigate }: Props) {
   const [source, setSource] = useState<RelatedSource>('both');
   const [depth, setDepth] = useState(2);
   const [items, setItems] = useState<RelatedSkill[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [reload, setReload] = useState(0);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -32,7 +34,7 @@ export function RelatedSkills({ center, onNavigate }: Props) {
         }
       })
       .catch((e: unknown) => {
-        if (!cancelled) setError(e instanceof ApiError ? e.message : 'Loading failed');
+        if (!cancelled) setError(e);
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -40,7 +42,7 @@ export function RelatedSkills({ center, onNavigate }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [center.uri, source, depth]);
+  }, [center.uri, source, depth, reload]);
 
   return (
     <section className="panel">
@@ -70,8 +72,8 @@ export function RelatedSkills({ center, onNavigate }: Props) {
         )}
         {loading && <span className="muted">loading…</span>}
       </div>
-      {error && <p className="error">{error}</p>}
-      {!loading && !error && (
+      {error !== null && <ErrorMessage error={error} onRetry={() => setReload((n) => n + 1)} />}
+      {!loading && error === null && (
         <p className="muted">
           {items.length} result{items.length === 1 ? '' : 's'}
           {items.length === 50 ? ' (first 50)' : ''}.

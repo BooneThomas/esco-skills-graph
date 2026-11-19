@@ -1,8 +1,9 @@
 import cytoscape, { type Core, type EventObject, type StylesheetJson } from 'cytoscape';
 import { useEffect, useRef, useState } from 'react';
-import { ApiError, getNeighbourhood } from '../api/client';
+import { getNeighbourhood } from '../api/client';
 import { toElements } from '../lib/graphElements';
 import type { GraphNode, NeighbourhoodResponse, SkillBase } from '../types';
+import { ErrorMessage } from './ErrorMessage';
 
 interface Props {
   center: SkillBase;
@@ -66,7 +67,8 @@ export function GraphExplorer({ center, onNavigate }: Props) {
   const [depth, setDepth] = useState(1);
   const [limit, setLimit] = useState(50);
   const [data, setData] = useState<NeighbourhoodResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [reload, setReload] = useState(0); // "Try again" increments this to re-run the fetch
   const [loading, setLoading] = useState(false);
   const [selected, setSelected] = useState<GraphNode | null>(null);
 
@@ -95,7 +97,7 @@ export function GraphExplorer({ center, onNavigate }: Props) {
         }
       })
       .catch((e: unknown) => {
-        if (!cancelled) setError(e instanceof ApiError ? e.message : 'Loading the graph failed');
+        if (!cancelled) setError(e);
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -103,7 +105,7 @@ export function GraphExplorer({ center, onNavigate }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [center.uri, depth, limit]);
+  }, [center.uri, depth, limit, reload]);
 
   // 3. Draw the data: replace all elements, then lay them out.
   useEffect(() => {
@@ -159,7 +161,7 @@ export function GraphExplorer({ center, onNavigate }: Props) {
         </label>
         {loading && <span className="muted">loading…</span>}
       </div>
-      {error && <p className="error">{error}</p>}
+      {error !== null && <ErrorMessage error={error} onRetry={() => setReload((n) => n + 1)} />}
       {data && (
         <p className="muted">
           {skills} skills (blue) · {occupations} occupations (orange) · {data.edges.length} edges.
