@@ -11,7 +11,9 @@
 #        small hand-made graph by the tests themselves (ADR-010)
 #      - ESCO-data tests are skipped automatically (no ESCO data in CI)
 #
-# Frontend CI is added in Phase 8.
+# Job frontend-ci (Phase 8):
+#   npm ci (exact versions from package-lock.json), ESLint, Prettier check,
+#   TypeScript check, Vitest unit tests, production build.
 # =============================================================================
 
 name: CI
@@ -100,3 +102,41 @@ jobs:
       # 6. Tests with coverage; -rs lists why tests were skipped
       - name: Run tests
         run: pytest tests/ --cov=app --cov-report=term-missing --cov-fail-under=80 -v -rs
+
+  frontend-ci:
+    name: Frontend — lint, typecheck, test & build
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # Same Node version as development and the Docker build stage
+      - name: Set up Node 20.17
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20.17.0"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies (exact, from package-lock.json)
+        run: npm ci
+
+      - name: ESLint
+        run: npm run lint
+
+      - name: Prettier check
+        run: npm run format:check
+
+      - name: TypeScript check
+        run: npm run typecheck
+
+      - name: Unit tests (Vitest)
+        run: npm test
+
+      - name: Production build
+        run: npm run build

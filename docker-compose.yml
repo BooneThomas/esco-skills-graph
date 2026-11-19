@@ -6,7 +6,7 @@
 #   postgres — relational database (benchmark baseline only)
 #   api      — FastAPI backend
 #
-# Frontend is added in Phase 8.
+#   frontend — React app (nginx), http://localhost:3000
 #
 # Usage:
 #   docker compose up -d          # start all services in the background
@@ -116,6 +116,20 @@ services:
         condition: service_healthy
     # Restart the API if it crashes (e.g. if Neo4j wasn't ready yet despite the health check)
     restart: on-failure
+
+  # ---------------------------------------------------------------------------
+  # Frontend — React app built into static files, served by nginx
+  # http://localhost:3000 ; nginx forwards /api/... to the api service
+  # ---------------------------------------------------------------------------
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: skills-frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      - api
 
 # =============================================================================
 # Named volumes — data persists between `docker compose down` restarts.
