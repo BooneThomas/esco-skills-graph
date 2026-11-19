@@ -995,3 +995,127 @@ cd .. && docker compose up -d --build api && docker compose logs -f api
 
 5. **What structured logging library do you use, and how are log levels configured?**
    → No extra library: Python's standard `logging` with a key=value format (`level=… logger=… request method=… path=… status=… duration_ms=…`). That avoids a new dependency and is still easy to grep or parse. A middleware writes one line per request, and the 500 handler logs the traceback. The level comes from the `LOG_LEVEL` environment variable (default INFO), read through pydantic-settings.
+
+---
+
+## Phase 8 — Frontend: Project Setup & Graph Explorer
+
+### Decisions at the Start (told to the student before building)
+- **One screen (Graph Explorer), no empty tabs.** The tabs move to Phase 9 ("rather fewer screens that work").
+- **Extra "Related skills" panel** (`source=esco|cooccurrence|both`): it uses an existing endpoint, and the neighbourhood graph alone does not show co-occurrence, the main story of the project.
+- **Cytoscape.js directly, without `react-cytoscapejs`.** This is the plan's own fallback for risk #6 (ADR-012).
+- **React 18.3.1 (plan), Vite 6.4.6** (Vite 7+ needs Node ≥ 20.19; the machine has 20.17.0), **ESLint 9 flat config**, all versions exact (ADR-013).
+- **No backend changes:**
+  - the node description is not shown (not in the neighbourhood response);
+  - occupations cannot be re-centred (no occupation neighbourhood endpoint).
+- **Study guide templates:** `STUDY_GUIDE.en.md` / `.nl.md` deleted (student's decision); Phase 12 now points to `docs/STUDY_GUIDE.md`.
+
+### What Was Built
+- **`frontend/`:**
+  - `package.json` (exact versions) and `package-lock.json`;
+  - `vite.config.ts` (dev server on 5173, `/api` proxy to `localhost:8000`, Vitest in the Node environment);
+  - `tsconfig.json` (strict);
+  - `eslint.config.js`, `.prettierrc.json`, `index.html`.
+- **`src/types/index.ts`:** interfaces for every API response (incl. skill gap / learning path for Phase 9) and the error body.
+- **`src/api/client.ts`:**
+  - a typed `fetch` wrapper;
+  - `ApiError(status, message, fields)`;
+  - `encodeURIComponent` for URIs in the path;
+  - functions for all endpoints.
+- **`src/lib/graphElements.ts`:** `toElements()`, a pure mapping from API `{nodes, edges}` to Cytoscape elements.
+- **`src/hooks/useDebouncedValue.ts`:** debounce for search-as-you-type.
+- **Components:**
+  - `SkillSearch.tsx`: debounced, minimum 2 characters, race-safe;
+  - `GraphExplorer.tsx`: Cytoscape, depth 1–2, max 30/50/100 nodes, click to re-centre, details panel;
+  - `RelatedSkills.tsx`: source selector, ESCO hops 1–4, badges and scores;
+  - `App.tsx`: centre and history (Back).
+- **Styling:** `src/styles.css`, 154 lines of plain CSS.
+- **Tests:** `src/api/client.test.ts` (6) and `src/lib/graphElements.test.ts` (5).
+- **Docker:**
+  - `frontend/Dockerfile`: multi-stage `node:20.17.0-alpine` → `nginx:1.27.5-alpine`;
+  - `frontend/nginx.conf`: static files, `/api` proxy, SPA fallback;
+  - `.dockerignore`;
+  - a `frontend` service in `docker-compose.yml` (port 3000).
+- **CI:** a new job `frontend-ci` with `npm ci`, ESLint, Prettier check, typecheck, Vitest and build.
+- **Docs:**
+  - ADR-012 and ADR-013;
+  - PLAN (sections 3 and 8, Phase 8 "as built", Phase 12);
+  - README (frontend run and development section);
+  - GLOSSARY (13 terms);
+  - STUDY_GUIDE (demo via the frontend, ADR table, questions, weaknesses, numbers);
+  - PROGRESS.
+
+### How It Works — From Typing "python" to a Graph
+1. **`SkillSearch`:** every keystroke updates `text`. `useDebouncedValue` passes the value on only after 250 ms of silence. An effect then calls `searchSkills()` → `GET /api/v1/skills/search?q=python&limit=10`.
+2. **Same origin:** the request goes to the app's own server. In development, the Vite proxy forwards `/api/...` to `localhost:8000`; in Docker, nginx forwards it to `api:8000`.
+3. **Choosing a result:** `onSelect` puts the skill in `App`'s `history` state (the last item is the centre).
+4. **`GraphExplorer`, four effects:**
+   1. create Cytoscape once on the `div` ref, and destroy it on unmount;
+   2. when the centre, depth or limit changes, fetch `GET /skills/{encoded uri}/neighbourhood`;
+   3. when the data changes, remove the old elements, add `toElements(data)`, then run the `circle` and `cose` layouts;
+   4. register the `tap` handler: show the details; for a skill that is not the centre, call `onNavigate`, which pushes it onto the history.
+5. **`RelatedSkills`:** at the same time it fetches `GET /skills/{uri}/related?source=both&depth=2&limit=50` and shows the list with badges (esco / cooccurrence / both) and scores.
+6. **"← Back"** removes the last history item. React re-renders, and both panels fetch the previous centre again.
+
+### Code Explained
+- **Why `encodeURIComponent`?** An ESCO URI contains `:` and `/`; unencoded, the slashes would split the path. `http://data.europa.eu/...` becomes `http%3A%2F%2Fdata.europa.eu%2F...`. The backend's `{skill_uri:path}` route decodes it again.
+- **Why no path in nginx's `proxy_pass http://api:8000;`?** Without a path after the host, nginx forwards the request URI exactly as received. With a path, nginx would rewrite the URI and could decode `%2F`. Verified: an encoded URI through nginx returned 30 nodes and 29 edges.
+- **The race guard (`cancelled`):**
+  - Every fetching effect sets `cancelled = true` in its cleanup. React runs that cleanup before the next run of the effect (new query or new centre).
+  - A slow, outdated response then arrives with `cancelled === true` and is ignored, so it cannot overwrite newer results.
+- **`useRef` for Cytoscape:** Cytoscape draws on a canvas inside a `div` that React renders once. The instance lives in a ref, not in state, because changing it must not trigger a re-render.
+- **`useCallback` for `navigate`:** the Cytoscape click handler effect depends on `onNavigate`. A stable function avoids re-registering the handler on every render of `App`.
+- **StrictMode** runs effects twice in development. Because effect 1 destroys the instance in its cleanup, this proves that no second Cytoscape instance leaks.
+- **Types as a contract:** if a backend field is renamed, `npm run typecheck` fails at every place in the frontend that uses it.
+
+### Results (real)
+- **Checks:** `npm run lint`, `format:check` and `typecheck` give 0 errors; `npm test` passes 11/11; `npm run build` succeeds.
+- **Bundle:** `index-*.js` is 606,157 bytes (minified) and `index-*.css` 1,469 bytes. The build warns about chunks over 500 kB; the size comes mostly from Cytoscape.
+- **Security:** `npm audit` first reported 3 advisories (1 moderate, 2 critical) in Vitest 3.2.7's dependencies. Upgrading to Vitest 4.1.12 (supports Vite 6 and Node 20) gave 0 vulnerabilities.
+- **Dev server (curl through `localhost:5173`):**
+  - the page title loads;
+  - search for "python" works;
+  - neighbourhood of Python, depth 1, limit 30: 30 nodes and 29 edges;
+  - `related?source=both&depth=2`: 50 results, starting with "use scripting programming" (esco), "ICT system programming" (esco), "JavaScript" (both).
+- **Docker (`localhost:3000`):**
+  - the page loads, and an unknown path falls back to `index.html` (200);
+  - the encoded neighbourhood request through nginx gives 30 nodes and 29 edges;
+  - `depth=9` gives the backend's 422 JSON;
+  - the image is 74.4 MB.
+- **Not verified:** clicking through the UI in a real browser (layout quality, re-centre, Back, console errors). No browser was available in this session; this is a task for the student (PROGRESS).
+
+### Problems Met and Solutions
+- **`npm audit`:** 2 critical advisories in Vitest 3 dependencies. Upgraded to Vitest 4.1.12, after checking its Node and Vite compatibility.
+- **The YAML check failed with `python -I`:** isolated mode hides the user site-packages, where PyYAML is installed. A re-check without `-I` passed.
+- **Duplicate glossary entry:** HMR already existed since Phase 0; the new duplicate was removed.
+- **`frontend/src/lib/` was silently gitignored.** The Python section of `.gitignore` (Phase 0) had `lib/`, which matches a `lib` folder anywhere, so `graphElements.ts` and its test would have been missing from the commit and the CI build would have failed. Found with `git status -uall` before committing. Changed to `/lib/` and `/lib64/` (repo root only), on separate lines: `.gitignore` does not support comments after a pattern. Verified that a root `lib/` is still ignored and `frontend/src/lib/` is not.
+- **A bash heredoc broke on long text** (as in Phase 1). The script was written to a file and run from there.
+
+### How to Run / Test
+```bash
+docker compose up -d                 # incl. frontend -> http://localhost:3000
+cd frontend
+npm ci
+npm run dev                          # http://localhost:5173 (needs the API on :8000)
+npm run lint && npm run format:check && npm run typecheck && npm test && npm run build
+```
+
+### Student Check — 5 Questions
+
+1. **Why do we limit the graph to 100 nodes? What would happen without a limit?**
+   → A picture is only useful when it can be read. Generic skills are required by up to 340 occupations, so without a limit one click could draw hundreds of nodes: an unreadable tangle, a slow layout in the browser, and a large response. The API therefore enforces `limit ≤ 100` (422 above that), and the frontend offers 30, 50 or 100.
+
+2. **How does the Vite dev server proxy API requests to the backend?**
+   → `vite.config.ts` has `server.proxy: {'/api': 'http://localhost:8000'}`. The browser calls `http://localhost:5173/api/v1/...`; Vite sees the `/api` prefix and forwards the request to FastAPI, then sends the answer back. For the browser everything comes from one origin, so CORS plays no role. In Docker, nginx does exactly the same, using the same relative URLs.
+
+3. **What is the `cose` layout in Cytoscape.js and how does it position nodes?**
+   → `cose` is a force-directed layout: edges pull like springs, nodes push each other away, and the algorithm moves the nodes step by step until the forces are in balance. Connected nodes end up close together. Normally it starts from random positions. We first run `circle` (fixed positions by order) and then `cose` with `randomize: false`, so the same data aims at the same picture. Strict reproducibility was not measured.
+
+4. **Why TypeScript instead of plain JavaScript?**
+   → The types in `src/types/index.ts` describe the API's JSON exactly, e.g. `jaccard: number | null`. The compiler then checks every place that uses the data: a renamed field, or a forgotten `null` check (such as the `null` percentages of ADR-007), becomes a build error instead of a bug in the browser. CI runs `npm run typecheck`. The cost is a little more code and a compile step.
+
+5. **How does the multi-stage Dockerfile for the frontend work? What does nginx do?**
+   → Stage 1 (`node:20.17.0-alpine`) copies `package.json` and `package-lock.json`, runs `npm ci` (exact versions, cached layer) and then `npm run build`, which produces static files in `dist/`. Stage 2 (`nginx:1.27.5-alpine`) copies only `dist/` and `nginx.conf`, so there is no Node and no `node_modules` in the 74.4 MB image. nginx does three things:
+   - it serves the static files;
+   - it forwards `/api/...` to the `api` container, unchanged (no path in `proxy_pass`);
+   - it sends unknown paths to `index.html`.

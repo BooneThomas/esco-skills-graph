@@ -2,7 +2,7 @@
 
 > Alles hieronder komt uit de repo: code, ADR-001 t/m ADR-011, `docs/BUILD_LOG.md`, `docs/BENCHMARK.md`.
 > Waar iets **niet** uit de repo te halen is, staat **[NIET IN DE REPO]**. Bereid dat zelf voor of zeg het eerlijk.
-> Stand: backend fases 1–7 klaar, CI groen. Frontend (fases 8–10) is nog niet gebouwd.
+> Stand: backend fases 1–7 klaar, CI groen. Frontend: Phase 8 (Graph Explorer) gebouwd. Skill gap/leerpad in de frontend (Phase 9) en de resultatenpagina (Phase 10) volgen nog.
 
 ---
 
@@ -22,10 +22,12 @@ Ik heb de Europese ESCO-dataset, met 3.039 beroepen en 13.939 skills, in een gra
   - leerpad (eerst essential; daarbinnen eerst wat via ESCO ≤ 2 hops dicht bij je kennis ligt, dan co-occurrence, dan de rest);
   - een graph-neighbourhood voor de latere frontend.
 - **Benchmark.** Neo4j tegenover PostgreSQL op dezelfde data, met gecontroleerd identieke resultaten. PostgreSQL wint de dunne RELATED_TO-traversals; Neo4j wint co-occurrence voor grote skills. Mijn conclusie is dus niet "graph is altijd sneller", maar: Neo4j wint waar het werk groeit met de buurt van een knoop, en de queries zijn veel korter en minder fragiel.
+- **Frontend.** Een kleine React-app (Graph Explorer): een skill zoeken, de graaf eromheen zien met Cytoscape.js, klikken om te hercentreren, en verwante skills per bron.
 - **Kwaliteit.**
-  - 139 tests in vier lagen, waaronder end-to-end tests op een kleine testgraaf die ook in CI draaien;
+  - 139 backendtests in vier lagen, waaronder end-to-end tests op een kleine testgraaf die ook in CI draaien;
   - 97% coverage;
-  - elke keuze vastgelegd in een ADR.
+  - 11 frontend-unittests;
+  - elke keuze vastgelegd in een ADR (13 in totaal).
 
 ---
 
@@ -47,8 +49,12 @@ FastAPI (backend/app)
    database.read()   één leesfunctie, session.run (ADR-011)
    ▼
 JSON via http://localhost:8000/api/v1/...  (Swagger op /docs)
-   ▼
-Eindgebruiker (straks de React-frontend; nu Swagger/curl)
+   ▲
+   │  /api/... op dezelfde origin: in Docker geeft nginx het door, in dev de Vite-proxy
+   │
+React-frontend (http://localhost:3000)   SkillSearch → GraphExplorer (Cytoscape.js) + RelatedSkills
+   ▲
+Eindgebruiker in de browser
 
 Apart: PostgreSQL 16 met dezelfde data, alleen voor de benchmark (scripts/import_postgres.py, run_benchmark.py)
 ```
@@ -76,6 +82,8 @@ Apart: PostgreSQL 16 met dezelfde data, alleen voor de benchmark (scripts/import
 | 009 Benchmark | Eerlijk Neo4j vs PostgreSQL | Wall-clock aan de clientkant, skills per grootteklasse, identieke resultaten gecontroleerd, query plans nagekeken | Interne timings, willekeurige skills, ongecontroleerde SQL | Productiebeslissing → doelhardware, gelijktijdige clients, getunede configuratie. |
 | 010 Tests | Ook de Cypher testen, zonder ESCO-data in CI | 4 lagen: unit (fake driver), API (monkeypatch), echte Neo4j met een testgraaf (ook in CI), ESCO-data lokaal | Alleen mocks, Testcontainers (nieuwe library), alleen de dev-database | Veel services tegelijk → Testcontainers. |
 | 011 `session.run` | Vaste kost per query | Auto-commit `session.run` | `execute_query` (retries, maar duurder), `execute_read` | Cluster of schrijfqueries → managed transacties met retries. |
+| 012 Cytoscape.js | Een graaf van ≤ 100 knopen tonen en erop klikken | Cytoscape.js rechtstreeks (React-ref), layout `circle` → `cose` | `react-cytoscapejs`-wrapper (extra laag, loopt achter), react-force-graph (simulatie), D3 (te laag niveau), vis-network | Duizenden knopen → WebGL (bijv. Sigma.js). |
+| 013 React/Vite/TS | Een kleine, uitlegbare frontend | React 18.3.1, Vite 6.4.6, TypeScript strict, ESLint 9 + Prettier, Vitest; versies exact; geen router en geen lege tabs | `npm create vite` (nieuwste versies met `^`), React 19 / Vite 7+ (Vite 7+ vraagt Node ≥ 20.19), Vue/Svelte, gewone JS | Team of meer schermen → router, TanStack Query, componenttests. |
 
 ---
 
@@ -129,6 +137,12 @@ Apart: PostgreSQL 16 met dezelfde data, alleen voor de benchmark (scripts/import
 **Wat is idempotent aan je import?**
 > `MERGE` op de unieke uri, `MERGE` voor relaties, `IF NOT EXISTS` voor het schema. Een tweede run gaf exact dezelfde aantallen en 24/24 checks.
 
+**Hoe praat de frontend met de API?**
+> De browser roept alleen relatieve URL's aan, `/api/v1/...`, op dezelfde origin als de app. In ontwikkeling stuurt de Vite-proxy ze door naar `localhost:8000`; in Docker doet nginx dat naar de `api`-container. Daardoor hoef ik geen CORS te regelen en zijn de URL's overal dezelfde. Een ESCO-URI codeer ik met `encodeURIComponent` tot één padsegment. nginx geeft het pad onveranderd door, omdat er in `proxy_pass` geen pad achter de host staat.
+
+**Waarom Cytoscape.js, en waarom zonder wrapper?**
+> Een graaf van hoogstens 100 knopen moet leesbaar zijn en klikbaar. Cytoscape heeft daar layouts, stijlen en events voor. Ik gebruik het rechtstreeks: React geeft een lege `div`, en een `useEffect` maakt Cytoscape één keer aan en ruimt het weer op. De wrapper zou een extra dependency zijn die volgens het plan zelf achterloopt. De omzetting van API-data naar Cytoscape-elementen is een pure functie met unittests.
+
 **Hoe hangt dit samen met wat TechWolf doet?**
 > **[NIET IN DE REPO]** Zoek zelf op wat TechWolf publiek vertelt over hun product en hun gebruik van ESCO of skills-graphs. Beweer niet dat ze Neo4j gebruiken: dat is nergens onderbouwd.
 
@@ -150,7 +164,10 @@ Apart: PostgreSQL 16 met dezelfde data, alleen voor de benchmark (scripts/import
 | `session.run` zonder automatische retry | "Bewuste afweging (ADR-011); de client krijgt een 503 en kan opnieuw proberen." |
 | Geen authenticatie, rate limiting of caching; CORS alleen voor localhost | "Bewust buiten scope; nodig vóór productie." |
 | Alleen Engels | "ADR-003: meertalig zou de RDF-download vragen." |
-| Frontend nog niet gebouwd | "De backend en de meting gingen voor; de frontend is de volgende stap." |
+| Frontend nog maar één scherm (Graph Explorer) | "Bewust: liever één scherm dat werkt dan drie halve; skill gap en leerpad komen in Phase 9." |
+| Frontend: geen componenttests, alleen unittests (client, graafomzetting) | "De UI test ik manueel; met meer schermen zou ik Testing Library toevoegen." |
+| De JavaScript-bundle is 606 kB (geminificeerd), vooral door Cytoscape | "Bekend en aanvaardbaar voor een demo; code-splitting zou het verkleinen." |
+| De knoopdetails tonen geen beschrijving; een beroep hercentreert niet | "Dat zit niet in het neighbourhood-endpoint, en ik heb de backend niet aangepast voor de frontend." |
 | PostgreSQL-image niet vastgezet | "De tag 16.16-alpine was een andere build dan de gemeten image." |
 | ESCO-datatests niet in CI | "Die data staat niet in git; in CI test ik met de testgraaf." |
 | Zoeken op alleen "software" zet "software tester" vóór "software developer" | "Gelijke score bij één woord; dan wint de kortste naam." |
@@ -203,38 +220,52 @@ Apart: PostgreSQL 16 met dezelfde data, alleen voor de benchmark (scripts/import
 - Grootste beroep (178 skills) in 228 ms.
 
 **Tests**
-- 139 tests: 48 unit, 63 API, 12 testgraaf, 16 ESCO.
+- Backend: 139 tests: 48 unit, 63 API, 12 testgraaf, 16 ESCO.
+- Frontend: 11 Vitest-tests (API-client 6, graafomzetting 5); ESLint, Prettier en TypeScript zonder fouten.
+- Frontend-image: 74,4 MB; JavaScript-bundle 606 kB (geminificeerd).
 - Coverage 97%; CI faalt onder 80%.
 - CI: 123 passed, 16 skipped (de ESCO-tests).
 
 ---
 
-## 7. Demo-script (Swagger UI: http://localhost:8000/docs)
+## 7. Demo-script
+
+Twee schermen:
+- **de frontend** op http://localhost:3000, voor het verhaal over de graaf en de verwantschap;
+- **Swagger UI** op http://localhost:8000/docs, voor de skill gap en het leerpad (die staan nog niet in de frontend) en voor een voorbeeld van een foutmelding.
 
 **Vooraf (thuis, de dag ervoor):**
-- `docker compose up -d` draaien en de data controleren met `python scripts/verify_import.py` (24/24).
+- `docker compose up -d` draaien (Neo4j, PostgreSQL, API, frontend) en de data controleren met `python scripts/verify_import.py` (24/24).
 - Elke stap hieronder één keer uitvoeren: zo is Neo4j warm (de eerste query na een herstart kost ~0,7 s) en weet je zeker dat het werkt.
-- **[NIET GETEST]** Ik heb de endpoints alleen met curl getest, nooit door Swagger UI te klikken. Test zelf of Swagger de URI in het pad correct doorgeeft (plak de volledige URI in het veld `skill_uri`).
+- **[NIET GETEST IN EEN BROWSER]** Ik heb de frontend gebouwd, gelint en getest, en de API-aanroepen via de Vite-proxy en via nginx met curl gecontroleerd. Klikken in een echte browser heb ik niet kunnen doen. Doe dat zelf, en kijk ook naar de console (F12). Hetzelfde geldt voor Swagger UI: daar heb ik nooit geklikt.
 
-URI's die je nodig hebt:
+URI's die je nodig hebt (voor Swagger):
 - Python: `http://data.europa.eu/esco/skill/ccd0a1d9-afda-43d9-b901-96344886e14d`
 - software developer: `http://data.europa.eu/esco/occupation/f2b15a0e-e65a-438a-affb-29b9d50b77d1`
 - Meest generieke skill (340 beroepen): `http://data.europa.eu/esco/skill/415abd43-e8e5-4643-b5da-5f11307af57a`
 
+**Deel A — frontend (http://localhost:3000)**
+
+| # | Actie | Verwacht (gemeten via de API) | Wat ik zeg |
+|---|---|---|---|
+| 1 | Typ `python` in het zoekveld | "Python (computer programming)" in de lijst | "Zoeken terwijl je typt: 250 ms debounce, en de full-text index in Neo4j." |
+| 2 | Kies Python | De graaf: Python in het midden, blauwe skills, oranje beroepen. Rechts: verwante skills (bron "both") | "React haalt het neighbourhood-endpoint op; Cytoscape.js tekent het op een canvas." |
+| 3 | Rechts bron = "ESCO relations", hops = 1 | 1 resultaat: "use scripting programming" | "Dit is hoe dun ESCO is: 40,5% van de skills heeft minstens één ESCO-relatie." |
+| 4 | Hops = 4 | 23 resultaten | "Zoeken in beide richtingen; de pijlen in de graaf tonen de opgeslagen richting." |
+| 5 | Bron = "co-occurrence" | Bovenaan C++, Jaccard 0,920 (46 gedeelde beroepen); de lijst toont de eerste 50 van 78 | "Berekend bij de query over 126.051 relaties, met Jaccard ≥ 0,2 en ≥ 2 gedeelde beroepen." |
+| 6 | Bron = "both", hops = 2 | JavaScript met paars label `both` (Jaccard 0,746) | "ESCO eerst, want dat is gecureerd; daarna co-occurrence." |
+| 7 | Klik in de graaf op een blauwe skill, dan op "← Back" | De graaf hercentreert, Back gaat terug | "Elke klik is een nieuwe API-call; de geschiedenis staat in de React-state." |
+| 8 | Graaf: hops 2, max nodes 100 | Meer knopen, nooit meer dan 100 | "De API begrenst het aantal knopen; een graaf met 14.000 knopen is onleesbaar en traag." |
+| 9 | (optioneel) Zoek "use different communication channels", bron co-occurrence | 0 resultaten, met een uitleg eronder | "Bewust: Jaccard filtert generieke skills weg." |
+
+**Deel B — Swagger (http://localhost:8000/docs)**
+
 | # | Endpoint en invoer | Verwacht (gemeten) | Wat ik zeg |
 |---|---|---|---|
-| 1 | `GET /api/v1/health` | `"status": "healthy"` | "Docker Compose: Neo4j, PostgreSQL en de API." |
-| 2 | `GET /skills/search?q=python` | "Python (computer programming)" bovenaan | "Full-text index; mijn invoer wordt geëscaped, zodat ook 'c++' werkt." |
-| 3 | `GET /skills/{Python}/related?source=esco&depth=1` | 1 resultaat: "use scripting programming" | "Dit is de dunheid van ESCO." |
-| 4 | Zelfde, met `depth=4` | 23 resultaten | "Zoeken in beide richtingen; de richting staat wel opgeslagen." |
-| 5 | `…/related?source=cooccurrence` | 78 resultaten, C++ bovenaan (46 gedeeld, Jaccard 0,92) | "Berekend bij de query over 126.051 relaties." |
-| 6 | `…/related?source=both&depth=2` | JavaScript gemarkeerd als `both` (Jaccard 0,746) | "ESCO eerst, want dat is gecureerd; daarna co-occurrence." |
-| 7 | Generieke skill, `source=cooccurrence` | 0 resultaten | "Bewust: Jaccard filtert generieke skills weg." |
-| 8 | `GET /occupations/search?q=software developer` | software developer (ISCO 2512) bovenaan | — |
-| 9 | `POST /skill-gap` met body `{"occupationUri": "<software developer>", "currentSkillUris": ["<Python>"]}` | essential 0/24 (0,0%), optional 1/84 (1,2%) | "Cypher haalt de skills op, Python doet het setwerk." |
-| 10 | `POST /learning-path`, zelfde body | Nr. 1: "computer programming", 2 hops via ESCO. Nrs. 2–3 via co-occurrence | "Essential eerst, dan de tiers; elke rij heeft een reden." |
-| 11 | `GET /skills/{Python}/neighbourhood?depth=2&limit=20` | 20 knopen, 19 randen | "Klaar voor de frontend-graaf." |
-| 12 | `…/related?depth=9` | 422 met `"field": "query.depth"` | "Eén foutformaat voor alle fouten." |
+| 10 | `GET /occupations/search?q=software developer` | software developer (ISCO 2512) bovenaan | — |
+| 11 | `POST /skill-gap` met body `{"occupationUri": "<software developer>", "currentSkillUris": ["<Python>"]}` | essential 0/24 (0,0%), optional 1/84 (1,2%) | "Cypher haalt de skills op, Python doet het setwerk. In de frontend komt dit in Phase 9." |
+| 12 | `POST /learning-path`, zelfde body | Nr. 1: "computer programming", 2 hops via ESCO. Nrs. 2–3 via co-occurrence | "Essential eerst, dan de tiers; elke rij heeft een reden." |
+| 13 | `GET /skills/{Python}/related?depth=9` | 422 met `"field": "query.depth"` | "Eén foutformaat voor alle fouten; de frontend toont `detail`." |
 
 **Afsluiter:** toon `docs/BENCHMARK.md` sectie 4 en zeg in één zin: "Neo4j wint alleen waar het werk groeit; op de dunne traversals wint PostgreSQL. Zo heb ik het ook opgeschreven."
 
@@ -255,5 +286,4 @@ URI's die je nodig hebt:
 
 ## Niet onderbouwd door de repo: zelf voorbereiden
 - Wat TechWolf precies doet en hoe het dit soort data gebruikt.
-- Of de demo via Swagger UI werkt (alleen curl is getest).
-- Een live run van de frontend: die bestaat nog niet.
+- Of de demo in de browser werkt: de frontend en Swagger UI zijn niet in een browser getest, alleen met curl.

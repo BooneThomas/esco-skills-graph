@@ -107,20 +107,24 @@
 - [x] Update README.md
 - [x] ADR-010 (test strategy), ADR-011 (auto-commit reads)
 
-## Phase 8: Frontend — Project Setup & Graph Explorer
-- [ ] Initialise React + Vite + TypeScript project
-- [ ] Configure ESLint + Prettier
-- [ ] Create `frontend/Dockerfile` (multi-stage with nginx)
-- [ ] Add frontend to `docker-compose.yml`
-- [ ] Create API client (`client.ts`)
-- [ ] Create TypeScript types
-- [ ] Create tab layout
-- [ ] Create `SkillSearch` component
-- [ ] Create `GraphExplorer` component with Cytoscape.js
-- [ ] Test manually
-- [ ] Update CI with frontend lint
+## Phase 8: Frontend — Project Setup & Graph Explorer ✅ (browser check by student pending)
+- [x] Initialise React + Vite + TypeScript project (hand-written config, exact versions; ADR-013)
+- [x] Configure ESLint + Prettier (ESLint 9 flat config)
+- [x] Create `frontend/Dockerfile` (multi-stage: node 20.17.0 → nginx 1.27.5, with `/api` proxy)
+- [x] Add frontend to `docker-compose.yml` (http://localhost:3000)
+- [x] Create API client (`client.ts`) + Vitest tests
+- [x] Create TypeScript types (all endpoints)
+- [ ] ~~Create tab layout~~ — moved to Phase 9 (one screen in Phase 8; no empty tabs)
+- [x] Create `SkillSearch` component (debounced, race-safe)
+- [x] Create `GraphExplorer` component with Cytoscape.js (used directly; ADR-012)
+- [x] Extra: `RelatedSkills` panel (esco / cooccurrence / both) for the demo story
+- [x] Test via dev proxy and Docker/nginx with curl (search, neighbourhood, related, 422, SPA fallback)
+- [ ] Test manually IN A BROWSER: search, graph, click to re-centre, Back, source switch, no console errors — **student**
+- [x] Update CI with frontend job (lint, Prettier, typecheck, tests, build)
+- [x] ADR-012, ADR-013; STUDY_GUIDE demo updated for the frontend
 
 ## Phase 9: Frontend — Skill Gap & Learning Path Tab
+- [ ] Create tab layout (moved from Phase 8; plain state, no router)
 - [ ] Create `SkillGap` component
 - [ ] Create `LearningPath` component
 - [ ] Handle loading, error, and empty states
@@ -142,10 +146,10 @@
 - [ ] Final test pass
 - [ ] Review all docs
 
-## Phase 12: Study Guide
-- [ ] Write `docs/STUDY_GUIDE.en.md`
-- [ ] Translate to `docs/STUDY_GUIDE.nl.md`
-- [ ] Review both for completeness
+## Phase 12: Study Guide (one Dutch guide: `docs/STUDY_GUIDE.md`)
+- [x] Delete the unused `STUDY_GUIDE.en.md` / `STUDY_GUIDE.nl.md` templates (student's decision)
+- [ ] Keep `docs/STUDY_GUIDE.md` up to date after every phase
+- [ ] Extend (Cypher basics, Docker/CI explained, cheat sheet) and review for accuracy
 
 ## Phase X (Optional): Extension — Embeddings
 - [ ] Research embedding options

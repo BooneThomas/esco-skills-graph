@@ -91,7 +91,7 @@ Data flow:
 
 | Technology | What It Is | Why Chosen | Alternatives Considered | Why Alternatives Were NOT Chosen |
 |---|---|---|---|---|
-| **Neo4j 5.x** (Docker: `neo4j:5-community`) | Graph database storing data as nodes, relationships, and properties. Queried with Cypher. | The entire project is about graph traversal. Neo4j is the most widely adopted graph database, has excellent documentation, a mature Python driver, and is what TechWolf uses. Variable-length path queries (`[:REL*1..N]`) are first-class in Cypher, whereas they require recursive CTEs in SQL. | **ArangoDB** (multi-model), **Amazon Neptune** (managed), **Memgraph** (in-memory, Cypher-compatible) | ArangoDB adds multi-model complexity not needed here. Neptune requires AWS and is not free. Memgraph is viable but has a much smaller community, fewer learning resources, and the Docker image is less battle-tested. |
+| **Neo4j 5.x** (Docker: `neo4j:5.26.33-community`, pinned in Phase 7) | Graph database storing data as nodes, relationships, and properties. Queried with Cypher. | The entire project is about graph traversal. Neo4j is the most widely adopted graph database, has excellent documentation and a mature Python driver. (The original claim "is what TechWolf uses" was never verified — see the ADR-001 update.) Variable-length path queries (`[:REL*1..N]`) are first-class in Cypher, whereas they require recursive CTEs in SQL. | **ArangoDB** (multi-model), **Amazon Neptune** (managed), **Memgraph** (in-memory, Cypher-compatible) | ArangoDB adds multi-model complexity not needed here. Neptune requires AWS and is not free. Memgraph is viable but has a much smaller community, fewer learning resources, and the Docker image is less battle-tested. |
 | **Python 3.12** | General-purpose language. Used for backend, import scripts, and benchmark harness. | The student has strong Python experience. The Neo4j official Python driver (`neo4j`) is well-documented. FastAPI is Python-native. | **Node.js/TypeScript**, **Go**, **Java** | Node.js would mean one language for everything, but the student's strongest backend language is Python, and the Neo4j Python driver is excellent. Go and Java are overkill for this scale and the student has less experience with them. |
 | **FastAPI 0.115+** | Async Python web framework with automatic OpenAPI docs, dependency injection, and Pydantic integration. | Provides automatic request validation, interactive Swagger docs (`/docs`), and async support. Well-documented, widely used, easy to test. | **Flask**, **Django REST Framework** | Flask lacks built-in validation and OpenAPI generation, requiring extra libraries (marshmallow, flask-restx). Django is too heavy — it includes an ORM, admin panel, and template engine none of which are needed here. |
 | **Pydantic v2** | Data validation and serialisation library using Python type hints. | Already integrated into FastAPI. Provides clear request/response schemas, automatic validation, and generates JSON Schema for docs. | **dataclasses + manual validation**, **attrs** | Manual validation is error-prone and tedious. Pydantic is the FastAPI standard and handles edge cases (type coercion, nested models, custom validators). |
@@ -100,7 +100,7 @@ Data flow:
 | **Docker + Docker Compose** | Containerisation and multi-service orchestration. | One `docker compose up` starts everything: Neo4j, PostgreSQL, backend, frontend. Eliminates "works on my machine" problems. The student has Docker experience. | **Podman**, **manual installation** | Podman is compatible but less widely documented in tutorials. Manual installation creates environment inconsistencies and makes the project harder to demo. |
 | **pytest** | Python test framework. | De facto standard for Python testing. Simple syntax, powerful fixtures, good plugin ecosystem (pytest-asyncio for async tests). | **unittest**, **nose2** | unittest is verbose (class-based). nose2 is less actively maintained. pytest is the community standard. |
 | **React 18 + Vite + TypeScript** | Frontend framework, build tool, and type system. | React is the most widely used frontend framework, ensuring plenty of documentation and employability value. Vite provides fast HMR and simple config. TypeScript adds type safety, which helps document the API contract in the frontend. | **Vue + Vite**, **Svelte**, **plain HTML/JS** | Vue and Svelte are viable but React has a larger ecosystem and is more commonly expected by employers. Plain HTML/JS would require manual DOM management and is harder to maintain. |
-| **Cytoscape.js** (via `react-cytoscapejs`) | Graph visualisation library for the browser. | **Chosen over react-force-graph** because: (1) it provides multiple deterministic layout algorithms (cose, breadthfirst, concentric) that produce clean, readable graphs, which matters for a small bounded subgraph; (2) it has built-in graph-theory utilities (shortest path, neighbourhood selection) that align with the project's graph concepts; (3) its CSS-like styling system makes node/edge styling straightforward; (4) it is canvas-based and performs well for the node counts we deal with (≤100 nodes). | **react-force-graph**, **D3.js**, **vis.js** | react-force-graph excels at large-scale physics simulations and 3D, but we need a clean, static-ish layout for a small subgraph — force-directed layouts produce messy results with <50 nodes. D3.js is low-level and requires significant custom code. vis.js is less actively maintained. |
+| **Cytoscape.js** (used directly with a React ref — Phase 8, ADR-012; the `react-cytoscapejs` wrapper was not used) | Graph visualisation library for the browser. | **Chosen over react-force-graph** because: (1) it provides multiple deterministic layout algorithms (cose, breadthfirst, concentric) that produce clean, readable graphs, which matters for a small bounded subgraph; (2) it has built-in graph-theory utilities (shortest path, neighbourhood selection) that align with the project's graph concepts; (3) its CSS-like styling system makes node/edge styling straightforward; (4) it is canvas-based and performs well for the node counts we deal with (≤100 nodes). | **react-force-graph**, **D3.js**, **vis.js** | react-force-graph excels at large-scale physics simulations and 3D, but we need a clean, static-ish layout for a small subgraph — force-directed layouts produce messy results with <50 nodes. D3.js is low-level and requires significant custom code. vis.js is less actively maintained. |
 | **Recharts** | React charting library built on D3. | Simple declarative API for bar and line charts (benchmark results). Well-documented, React-native, handles responsive sizing. | **Chart.js (via react-chartjs-2)**, **Nivo**, **Victory** | Chart.js requires a canvas wrapper and is less React-idiomatic. Nivo is heavier than needed. Victory has a steeper API. Recharts is the simplest for basic charts. |
 | **Ruff** | Python linter and formatter (replaces flake8, isort, black). | Single tool for linting and formatting. Extremely fast (written in Rust). Configured via `pyproject.toml`. | **flake8 + black + isort** | Three separate tools with three configs. Ruff replaces all three with one tool and one config, and runs 10–100x faster. |
 | **ESLint + Prettier** | JavaScript/TypeScript linter and formatter. | Standard tooling for React/TypeScript projects. ESLint catches bugs and enforces style, Prettier handles formatting. | **Biome** | Biome is promising but newer and less widely adopted. ESLint + Prettier are the industry standard and have better plugin support. |
@@ -929,17 +929,21 @@ esco-skills-graph/
 │   │   │   ├── SkillGap.tsx          # Skill gap form + results
 │   │   │   ├── LearningPath.tsx      # Learning path display
 │   │   │   ├── BenchmarkResults.tsx  # Recharts benchmark charts
+│   │   │   ├── RelatedSkills.tsx     # Related skills list (esco / cooccurrence / both) — Phase 8
 │   │   │   └── SkillSearch.tsx       # Autocomplete search component
+│   │   ├── lib/
+│   │   │   └── graphElements.ts      # API neighbourhood -> Cytoscape elements (pure, tested)
 │   │   ├── types/
 │   │   │   └── index.ts             # TypeScript interfaces matching API
 │   │   └── hooks/
-│   │       └── useApi.ts            # Custom hooks for API calls
+│   │       └── useDebouncedValue.ts # Debounce for search-as-you-type
 │   ├── index.html
-│   ├── vite.config.ts
+│   ├── vite.config.ts                # dev server + /api proxy + Vitest
 │   ├── tsconfig.json
-│   ├── package.json
-│   ├── Dockerfile                    # Multi-stage: build → nginx
-│   └── .eslintrc.cjs
+│   ├── package.json                  # exact versions
+│   ├── Dockerfile                    # Multi-stage: node build → nginx
+│   ├── nginx.conf                    # serves the app, proxies /api to the api service
+│   └── eslint.config.js              # ESLint 9 flat config
 ├── data/
 │   └── .gitkeep                      # ESCO CSVs go here (gitignored)
 ├── docker-compose.yml                # All services
@@ -953,8 +957,7 @@ esco-skills-graph/
     ├── PROGRESS.md
     ├── GLOSSARY.md
     ├── BENCHMARK.md
-    ├── STUDY_GUIDE.en.md
-    ├── STUDY_GUIDE.nl.md
+    ├── STUDY_GUIDE.md                # Dutch interview study guide
     └── decisions/
         └── ADR-000-template.md
 ```
@@ -1452,6 +1455,8 @@ esco-skills-graph/
 
 **Tasks:**
 
+> **As built (Phase 8, ADR-012/013):** configuration written by hand with exact versions (React 18.3.1, Vite 6.4.6 — Vite 7+ needs Node ≥ 20.19, the dev machine has 20.17 —, TypeScript 5.9.3, ESLint 9 flat config `eslint.config.js`, Prettier, Vitest 4.1.12); Cytoscape.js used directly (no `react-cytoscapejs`); Recharts not installed yet (Phase 10); no router: Phase 8 has one screen, tabs come in Phase 9; extra "Related skills" panel (`source=esco|cooccurrence|both`) so the co-occurrence story is visible; node description not shown (not in the neighbourhood response); occupations are not re-centred (no occupation neighbourhood endpoint).
+
 - [ ] Initialise frontend project:
   - `npm create vite@latest frontend -- --template react-ts`
   - Install dependencies: `react-cytoscapejs`, `cytoscape`, `recharts`, `react-router-dom` (or tabs without routing — decide and document)
@@ -1675,32 +1680,17 @@ esco-skills-graph/
 
 **Tasks:**
 
-- [ ] Write `docs/STUDY_GUIDE.en.md` following the structure from the requirements:
-  1. Two-minute pitch and 10-minute presentation outline
-  2. Architecture explained (simple → detailed), with data-flow walkthroughs
-  3. Every technology: what, how, why, alternatives, when alternative wins
-  4. Every key decision with trade-offs (link to ADRs)
-  5. Cypher and graph concepts from scratch, with project examples
-  6. Benchmark analysis
-  7. Docker/Compose files explained line by line
-  8. CI pipeline explained
-  9. Question bank: ≥60 questions in categories with model answers and follow-ups
-  10. Honest limitations and future work
-  11. One-page cheat sheet
-  12. Self-test: 20 questions with hidden answers
-- [ ] Translate to `docs/STUDY_GUIDE.nl.md`:
-  - Full, natural Dutch translation with identical structure
-  - Keep technical terms in English with Dutch explanation on first use
-  - Keep code, identifiers, file names in English
-- [ ] Review both versions for completeness and accuracy
+> **Changed by the student (after Phase 7):** there is ONE study guide, `docs/STUDY_GUIDE.md`, written in Dutch and already created before the frontend (interview with TechWolf on 27 November 2026). The English/Dutch templates were deleted. Phase 12 now means: keep that guide up to date and extend it.
 
-**Deliverables:** Complete study guides in English and Dutch.
+- [ ] Update `docs/STUDY_GUIDE.md` after every phase that changes the demo, numbers or decisions
+- [ ] Extend where useful: Cypher basics with project examples, Docker/CI explained, more questions, a one-page cheat sheet
+- [ ] Review for accuracy against the repo (no invented numbers)
+
+**Deliverables:** An up-to-date `docs/STUDY_GUIDE.md` (Dutch).
 
 **Acceptance criteria:**
-- Both guides follow the exact structure specified
-- ≥60 questions in the question bank, each with a model answer and follow-up
-- 20 self-test questions with answers
-- Dutch version is a natural translation, not a summary
+- The guide matches the current repo: demo script, numbers and decisions
+- Every number can be traced to BUILD_LOG, BENCHMARK.md, an ADR or a test run
 - All references to project code and docs are accurate (correct file paths, correct counts)
 
 **Docs to write:**
@@ -1746,8 +1736,7 @@ esco-skills-graph/
 | `docs/GLOSSARY.md` | Every technical concept used in the project, explained in 2–4 sentences with an example. | When a new concept is first used. |
 | `docs/BENCHMARK.md` | Benchmark methodology, raw results, charts, honest analysis, limitations. | Written in Phase 6, finalised in Phase 11. |
 | `docs/decisions/ADR-XXX-title.md` | One ADR per non-trivial decision: context, options, decision, consequences, when you'd choose differently. | At the moment the decision is made. |
-| `docs/STUDY_GUIDE.en.md` | English study guide for interview preparation. | Written in Phase 12. |
-| `docs/STUDY_GUIDE.nl.md` | Dutch translation of the study guide. | Written in Phase 12. |
+| `docs/STUDY_GUIDE.md` | Interview study guide (Dutch): pitches, decisions, model answers, numbers, demo script. | Written after Phase 7; updated after every phase. |
 
 ### ADR Format
 

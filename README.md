@@ -6,7 +6,7 @@ A small-scale skills intelligence system built on the [ESCO dataset](https://esc
 2. **Skill gap** — given a list of skills and a target occupation, which required skills are covered and which are missing?
 3. **Learning path** — of the missing skills, in what order should they be learned, based on graph proximity to skills already known?
 
-A benchmark compares Neo4j (Cypher) against PostgreSQL (recursive CTEs) for multi-hop traversal queries. A React frontend visualises bounded subgraphs, skill gaps, and benchmark results.
+A benchmark compares Neo4j (Cypher) against PostgreSQL (recursive CTEs) for multi-hop traversal queries. A React frontend (Phase 8: Graph Explorer) shows a bounded subgraph around a skill and its related skills; skill gap / learning path (Phase 9) and benchmark results (Phase 10) follow.
 
 > This service uses the ESCO classification of the European Commission.
 
@@ -18,6 +18,8 @@ A benchmark compares Neo4j (Cypher) against PostgreSQL (recursive CTEs) for mult
 |---|---|---|
 | Docker | ≥ 24 | Run all services in containers |
 | Docker Compose | ≥ 2.20 | Orchestrate services with one command |
+| Python | 3.12 | Data scripts and backend tests on the host (optional) |
+| Node.js | 20.17.0 | Frontend development on the host (optional; Docker builds it too) |
 
 > **RAM:** Neo4j needs at least 1.5 GB of available RAM. Recommended: 4 GB total for all services.
 
@@ -77,7 +79,7 @@ docker compose up -d neo4j postgres
 Wait ~30 seconds for Neo4j to be ready, then:
 
 ```bash
-docker compose up -d api
+docker compose up -d api frontend
 ```
 
 ### 5. Import the ESCO data into Neo4j
@@ -104,7 +106,9 @@ Expected response:
 
 The interactive API docs are at **http://localhost:8000/docs**.
 
-After a code change, rebuild the API container: `docker compose up -d --build api`.
+The frontend (Graph Explorer) is at **http://localhost:3000**.
+
+After a code change, rebuild the container: `docker compose up -d --build api` (or `frontend`).
 
 ### 7. Try the endpoints
 
@@ -129,6 +133,25 @@ curl -X POST http://localhost:8000/api/v1/skill-gap -H "Content-Type: applicatio
 Learning path: same body, `POST http://localhost:8000/api/v1/learning-path`. It returns the missing skills ranked (essential first, then ESCO-close, then co-occurring, then the rest), each with a `reason`.
 
 (In Windows PowerShell, send JSON from a file or use Swagger UI: PowerShell pipes can add a byte-order mark that breaks the JSON.)
+
+---
+
+## Frontend Development
+
+The Docker image serves a production build with nginx on port 3000. For development with hot reloading:
+
+```bash
+cd frontend
+npm ci                   # exact versions from package-lock.json
+npm run dev              # http://localhost:5173 ; /api is proxied to http://localhost:8000
+npm run lint             # ESLint
+npm run format:check     # Prettier
+npm run typecheck        # TypeScript
+npm test                 # Vitest unit tests (API client, graph mapping)
+npm run build            # production build into dist/
+```
+
+How a request travels: browser → `/api/...` (same origin) → Vite proxy (dev) or nginx (Docker) → FastAPI → Neo4j. See ADR-013.
 
 ---
 
@@ -219,7 +242,7 @@ All variables are documented in [`.env.example`](.env.example). The defaults wor
 ```
 esco-skills-graph/
 ├── backend/           FastAPI backend (Python)
-├── frontend/          React + TypeScript frontend (added Phase 8)
+├── frontend/          React + TypeScript + Cytoscape.js frontend (Phase 8: Graph Explorer)
 ├── scripts/           Data import and benchmark scripts
 ├── benchmark/results/ Benchmark output files
 ├── data/              ESCO CSV files (gitignored — download separately)

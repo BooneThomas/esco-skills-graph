@@ -218,3 +218,48 @@ An extra container that GitHub Actions starts next to the job, e.g. a Neo4j data
 
 ## Pinning (versions)
 Fixing an exact version (`neo4j:5.26.33-community`, `fastapi==0.115.6`) instead of a moving tag (`neo4j:5-community`), so every build uses exactly the same software. It makes benchmarks and bugs reproducible.
+
+## React
+A JavaScript library for building user interfaces from **components**: functions that receive data (props) and return what should be on screen. When the **state** changes (e.g. the selected skill), React re-renders the affected components. Example: `<GraphExplorer center={skill} />` redraws the graph when `skill` changes.
+
+## Hook (React)
+A function starting with `use` that gives a component state or side effects.
+- `useState`: remember a value between renders.
+- `useEffect`: run code after rendering, e.g. fetch data, with a cleanup function.
+- `useRef`: keep a reference to a DOM element or object without re-rendering.
+- `useCallback`: keep the same function between renders.
+
+Our own hook `useDebouncedValue` combines `useState` and `useEffect`.
+
+## Vite
+A build tool and development server for frontend code. `npm run dev` serves the app with hot reloading; `npm run build` produces optimised static files in `dist/`. It replaces older bundlers such as webpack and has a simpler configuration.
+
+## TypeScript
+JavaScript with types. `interface RelatedSkill { jaccard: number | null }` describes the API's JSON. If the code uses a field that does not exist, or forgets that it can be `null`, `tsc` reports an error before the code runs. It is checked in CI with `npm run typecheck`.
+
+## Cytoscape.js
+A JavaScript library for drawing and interacting with graphs (nodes and edges) in the browser. It has layouts (e.g. `cose`), CSS-like styling, and events such as a click on a node. We use it directly: React gives it an empty `<div>`, and Cytoscape draws inside it (ADR-012).
+
+## Canvas rendering
+Drawing pixels on an HTML `<canvas>` element instead of creating one HTML element per node. It is fast for hundreds of nodes, but the drawn nodes are not visible in the browser's element inspector. Cytoscape.js renders on a canvas.
+
+## Force-directed layout (cose)
+A layout that treats edges as springs and nodes as repelling charges, then moves the nodes until the forces balance. Connected nodes end up close together. `cose` (Compound Spring Embedder) is Cytoscape's built-in version. We start it from a `circle` layout so that it does not start from random positions.
+
+## Proxy (dev server / nginx)
+A server that forwards requests to another server. The browser calls `/api/v1/...` on the frontend's own address. Vite (development) or nginx (Docker) forwards the call to the FastAPI backend. Because the browser sees one origin, no CORS configuration is needed, and the code uses the same URLs everywhere.
+
+## Debounce
+Waiting until input has stopped changing for a short time before acting on it. Search-as-you-type waits 250 ms after the last keystroke, so typing "python" sends one request instead of six.
+
+## Race condition (in the UI)
+When two asynchronous requests overlap and finish in the wrong order, e.g. the results for "py" arrive after those for "python" and overwrite them. Our effects set a `cancelled` flag in their cleanup and ignore responses for an outdated query.
+
+## nginx
+A small, fast web server. In the frontend Docker image it serves the built static files and forwards `/api` to the backend container. Unknown paths fall back to `index.html`, so the app also loads on a deep link.
+
+## Multi-stage Docker build
+A Dockerfile with several `FROM` stages. The frontend's first stage (Node) installs the dependencies and builds the app; the second stage (nginx) copies only the built files. The final image (74.4 MB) contains no Node.js and no `node_modules`.
+
+## npm ci / package-lock.json
+`package.json` lists the dependencies with exact versions; `package-lock.json` records the exact version of every package, including indirect ones. `npm ci` installs exactly what the lock file says, so CI, Docker and every laptop get the same code.
