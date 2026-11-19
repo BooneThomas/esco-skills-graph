@@ -38,13 +38,17 @@ describe('describeError', () => {
     });
   });
 
-  it('explains a proxy error (API container down) as "not reachable"', () => {
-    // measured: with the api container stopped, nginx answers 504 with an HTML page
-    expect(describeError(new ApiError(504, 'Request failed (504)'))).toMatchObject({
-      title: 'API not reachable',
-      retry: true,
-    });
-  });
+  it.each([502, 504])(
+    'explains proxy error %i (API container down) as "not reachable"',
+    (status) => {
+      // measured with the api container stopped: nginx answered 504 (Phase 9); since the
+      // nginx DNS resolver (Phase 11) it answers 502 "api could not be resolved"
+      expect(describeError(new ApiError(status, `Request failed (${status})`))).toMatchObject({
+        title: 'API not reachable',
+        retry: true,
+      });
+    },
+  );
 
   it('handles errors that are not ApiErrors', () => {
     expect(describeError(new Error('boom')).title).toBe('Unexpected error');
