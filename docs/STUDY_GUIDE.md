@@ -27,7 +27,7 @@ Ik heb de Europese ESCO-dataset, met 3.039 beroepen en 13.939 skills, in een gra
   - Skill Gap & Learning Path: een beroep kiezen en je skills toevoegen, dan zie je wat ontbreekt en in welke volgorde je het best leert;
   - Benchmark Results: de metingen, rechtstreeks uit de resultaatbestanden, met de conclusie en de beperkingen.
 - **Kwaliteit.**
-  - 139 backendtests in vier lagen, waaronder end-to-end tests op een kleine testgraaf die ook in CI draaien;
+  - 141 backendtests in vier lagen, waaronder end-to-end tests op een kleine testgraaf die ook in CI draaien;
   - 97% coverage;
   - 31 frontend-unittests;
   - elke keuze vastgelegd in een ADR (15 in totaal).
@@ -38,7 +38,7 @@ Ik heb de Europese ESCO-dataset, met 3.039 beroepen en 13.939 skills, in een gra
 
 ```
 ESCO CSV's (manueel gedownload, v1.2.1, Engels)
-   │  scripts/download_esco.py   controleert bestanden + kolommen
+   │  scripts/download_esco.py   controleert alleen bestanden + kolommen (downloadt niets, ondanks de naam)
    │  scripts/inspect_esco.py    datakwaliteit (16 checks)
    ▼
 scripts/import_neo4j.py   (Python-driver, batches van 1.000, MERGE → idempotent)
@@ -154,7 +154,7 @@ Starten: python scripts/demo_setup.py = docker compose up -d --build → wachten
 
 **Wat gebeurt er als iemand de repo kloont en `docker compose up` doet?**
 > 1. Compose bouwt twee eigen images: de API (Python + FastAPI) en de frontend (Node bouwt de app, nginx serveert ze). Daarnaast haalt het de vastgezette Neo4j- en PostgreSQL-images op.
-> 2. Neo4j en PostgreSQL starten met lege volumes. De API wacht tot hun health check groen is.
+> 2. Neo4j en PostgreSQL starten met lege volumes. De API wacht alleen op de health check van Neo4j: ze gebruikt PostgreSQL niet (dat is voor de benchmark).
 > 3. De database is dan nog leeg: de ESCO-CSV's staan niet in git. Je downloadt ze manueel en importeert ze met `scripts/import_neo4j.py`. `scripts/demo_setup.py` doet het starten, wachten, importeren en controleren in één keer, maar alleen als Neo4j leeg is.
 >
 > Getest in een schone kopie: alles klaar in 63 s, met de Docker-cache.
@@ -166,6 +166,13 @@ Starten: python scripts/demo_setup.py = docker compose up -d --build → wachten
 > - `demo_setup.py`: dat wacht op een echte Neo4j-verbinding en op `/api/v1/health` voor het importeert.
 >
 > Een health check alleen is niet genoeg: de web-poort van Neo4j kan open zijn terwijl de Bolt-poort nog niet klaar is.
+
+**Waar staan je dependencies, en hoe weet je dat de image dezelfde versies heeft als CI?**
+> Op één plek: `backend/pyproject.toml`, met exacte versies.
+> - CI installeert met `pip install -e ".[dev]"`, dus runtime plus pytest en ruff.
+> - De Dockerfile leest met Pythons standaardbibliotheek (`tomllib`) alleen de runtime-lijst uit `pyproject.toml`, en installeert die. Er komen dus geen testtools in de image.
+>
+> Vroeger stond dezelfde lijst ook letterlijk in de Dockerfile en in CI: drie kopieën die uit elkaar konden lopen. Bij die opruiming ging ook `psycopg2` uit de API-image, omdat de API PostgreSQL niet gebruikt; de image werd 11 MB kleiner.
 
 **Waarom haalt de tab Benchmark Results zijn cijfers niet uit de API?**
 > De resultaten veranderen niet terwijl de app draait. Daarom importeer ik de resultaatbestanden bij de build: dan is er geen backendwijziging nodig, en elk getal komt rechtstreeks uit `benchmark/results/`. Uit het JSON-bestand haal ik alleen `metadata` en `summary`, zodat Vite de grote lijst ruwe metingen weglaat (tree-shaking). De samenvattende zinnen ("Neo4j sneller in 1 van de 15") worden berekend door geteste functies. Het nadeel: na een nieuwe benchmarkrun moet de frontend opnieuw gebouwd worden.
@@ -208,7 +215,7 @@ Starten: python scripts/demo_setup.py = docker compose up -d --build → wachten
 | Alleen Engels | "ADR-003: meertalig zou de RDF-download vragen." |
 | De tab Benchmark Results is statisch: na een nieuwe run moet de frontend opnieuw gebouwd worden | "Bewust: geen backendwijziging, en elk cijfer komt rechtstreeks uit de resultaatbestanden." |
 | De import draait op de host: je hebt Python 3.12 en de Neo4j-driver nodig, niet alleen Docker | "Bewust: de CSV's staan op je schijf, niet in een image. Een import-container zou de volgende stap zijn." |
-| Dezelfde lijst Python-dependencies staat op drie plaatsen (pyproject, Dockerfile, CI) | "Gezien bij de afwerking; ze samenvoegen tot één bron is de volgende opruimstap." |
+| De versies voor de scripts op de host (`neo4j`, `psycopg2-binary`) staan als `pip install`-regel in de README, niet in `pyproject.toml` | "Bewust: de API-image en CI lezen alleen `pyproject.toml`; de hostscripts zijn een aparte, kleine installatie." |
 | Geen screenshots in de repo | "De demo is beschreven en getest; screenshots maak ik zelf in de browser." |
 | Geen echte grafieken (Recharts), alleen tabellen met balken | "De exacte cijfers staan ernaast; een grafiekbibliotheek zou de bundle nog groter maken." |
 | Geen URL per tab; "my skills" alleen via zoeken toe te voegen, niet bewaard bij herladen | "Klein gehouden; een router en localStorage zouden de volgende stap zijn." |
@@ -268,7 +275,7 @@ Starten: python scripts/demo_setup.py = docker compose up -d --build → wachten
 - Grootste beroep (178 skills) in 228 ms.
 
 **Tests**
-- Backend: 139 tests: 48 unit, 63 API, 12 testgraaf, 16 ESCO.
+- Backend: 141 tests: 50 unit, 63 API, 12 testgraaf, 16 ESCO.
 - Frontend: 31 Vitest-tests (API-client 6, graafomzetting 5, fouten/profiel/opmaak 11, benchmarkdata 9); ESLint, Prettier en TypeScript zonder fouten.
 - Frontend-image: 74,5 MB; JavaScript-bundle 640 kB (geminificeerd).
 
@@ -277,7 +284,7 @@ Starten: python scripts/demo_setup.py = docker compose up -d --build → wachten
 - RAM in rust: Neo4j 862 MiB, API 73 MiB, PostgreSQL 42 MiB, frontend 9 MiB.
 - Schijf:
   - volumes: Neo4j-data 566 MB, PostgreSQL-data 324 MB;
-  - eigen images: API 251 MB, frontend 74,5 MB;
+  - eigen images: API 240 MB (was 251 MB vóór de opruiming: geen psycopg2 meer), frontend 74,5 MB;
   - basis-images: Neo4j 930 MB, PostgreSQL 420 MB.
 - Persistentie: na `docker compose down` + `up` waren alle 13.939 skills en 126.051 PostgreSQL-rijen er nog.
 
@@ -287,7 +294,7 @@ Starten: python scripts/demo_setup.py = docker compose up -d --build → wachten
 - Koud: PostgreSQL sneller in 15 van de 15.
 - In de A/B-sessie (Phase 7) had PostgreSQL maar 52–66% van zijn Phase 6-tijd nodig. Daarom vergelijk ik absolute tijden alleen binnen één sessie.
 - Coverage 97%; CI faalt onder 80%.
-- CI: 123 passed, 16 skipped (de ESCO-tests).
+- CI: verwacht 125 passed, 16 skipped (de ESCO-tests). Controleer het getal in Actions na de push.
 
 ---
 

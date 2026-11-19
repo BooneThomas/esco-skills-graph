@@ -1446,3 +1446,75 @@ docker compose down && docker compose up -d    # data stays (named volumes); `do
    - The import stores one `preferredLabel` per node, so for several languages at once the model needs per-language properties (e.g. `preferredLabel_nl`), or separate label nodes.
    - The full-text indexes (one per language analyser), the API (a `lang` parameter) and the frontend texts would follow.
    - The URIs stay the same in every language, so the relationships do not change.
+
+---
+
+## Phase 11 — Clean-up (student's decisions on the removal list)
+
+### Decisions (student)
+1. Remove `pytest-asyncio`.
+2. Remove `psycopg2-binary` from the API image; keep it where the host scripts need it (README benchmark section).
+3. Remove the unused `postgres_*` settings from `backend/app/config.py`.
+4. The API service no longer gets PostgreSQL variables and no longer waits for PostgreSQL. The PostgreSQL service itself stays (the benchmark uses it).
+5. Install the Python dependencies from `pyproject.toml` everywhere (Dockerfile, CI): one list.
+6. Keep `scripts/download_esco.py` under that name, but say plainly that it only checks files and downloads nothing.
+7. Keep endpoint 5.7 in the plan as it is.
+
+### What Changed
+- **`backend/pyproject.toml`:** `psycopg2-binary` removed from the dependencies; `pytest-asyncio` removed from the dev extras; the `asyncio_mode` / `asyncio_default_fixture_loop_scope` options removed (without the plugin, pytest would warn about unknown options). A comment states that this file is the one dependency list.
+- **`backend/Dockerfile`:** instead of its own copy of the list, the builder stage reads `[project].dependencies` from `pyproject.toml` with `tomllib` (Python's standard library), writes `requirements.txt`, and runs `pip install -r requirements.txt`. Only `pyproject.toml` is copied before this step, so Docker's layer cache still skips the install when the dependencies are unchanged. Dev extras (pytest, ruff) are not installed in the image.
+- **`.github/workflows/ci.yml`:** the explicit package list was replaced by `pip install -e ".[dev]"`.
+- **`backend/app/config.py`:** the `postgres_*` fields and `postgres_dsn` removed, plus `extra="ignore"` (see below).
+- **`backend/tests/test_config.py`** (new, 2 tests): `Settings` loads from a copy of `.env.example`, and has no `postgres*` fields.
+- **`docker-compose.yml`:** the API service lost its five `POSTGRES_*` variables and its `depends_on: postgres`.
+- **`.env.example`:** `POSTGRES_HOST=postgres` removed. It was only for the API inside Docker; the scripts use `POSTGRES_HOST_LOCAL`.
+- **`download_esco.py` (docstring), README and STUDY_GUIDE:** they now say plainly "checks files and columns; despite its name it downloads nothing".
+
+### Dependency Simplification (why, alternatives)
+- **Problem:** the same pinned list was in three files (`pyproject.toml`, `backend/Dockerfile`, CI). Changing a version in one place and forgetting another would make the image, CI and local development run different code without anyone noticing.
+- **Chosen:** `pyproject.toml` is the single source. CI installs it as a package with dev extras, which was tested in a clean virtual environment. The Dockerfile extracts only the runtime list with `tomllib`.
+- **Alternatives:**
+  - `pip install .` in the Dockerfile: it needs the source code before the install step, so every code change would reinstall all dependencies (a lost layer cache).
+  - A separate `requirements.txt` in git: a second file to keep in sync again.
+  - A tool such as Poetry, uv or pip-tools with a lock file: stronger (it also pins indirect dependencies), but a new tool to explain; not needed at this size.
+- **Known limit:** indirect dependencies (e.g. starlette under fastapi) are not pinned; pip resolves them at install time. The frontend does pin them (`package-lock.json`).
+
+### Found While Checking
+- **Fixed (needed for item 3):** pydantic-settings forbids unknown keys from a `.env` file by default (`extra="forbid"`).
+  - A `.env` copied from `.env.example`, exactly as README step 2 says, made `from app.config import settings` crash ("Extra inputs are not permitted": `postgres_host_local`, `neo4j_uri_local`, …).
+  - The benchmark scripts import `app.config`, so `run_benchmark.py` would have failed for anyone who followed the README. Our own runs worked only because this machine has no `.env`.
+  - Removing the `postgres_*` fields would have added even more "unknown" keys.
+  - **Fix:** `extra="ignore"` (the `.env` is shared with Compose and the scripts), plus a regression test.
+- **NOT fixed (outside the list; for the student to decide):**
+  - After `docker compose up -d --build api` (as the README suggests after a code change), the new API container can get a new IP address. nginx in the frontend container resolved `api` once at start-up and keeps sending to the old address.
+  - Measured: requests via `localhost:3000/api/...` gave **502** (nginx log: `connect() failed (113: Host is unreachable)`, upstream `172.18.0.4`, while the API now had `172.18.0.2`). They worked again after `docker compose restart frontend`.
+  - This existed before the clean-up.
+  - Possible fixes: (a) let nginx re-resolve through Docker's DNS (`resolver 127.0.0.11` plus a variable in `proxy_pass`); the handling of encoded `%2F` URIs would then have to be re-tested; or (b) a README note "after rebuilding the API, also restart the frontend".
+
+### Checks (real)
+- **Clean virtual environment, CI-style install** (`pip install -e ".[dev]"`):
+  - no `psycopg2-binary`, no `pytest-asyncio`, `ruff` 0.8.6 present;
+  - ruff clean;
+  - pytest **141 passed**, coverage 97.40% (no database, so the integration layers were skipped).
+- **API image rebuilt** (`docker compose build api`):
+  - installed packages are exactly fastapi 0.115.6, uvicorn 0.34.0, neo4j 5.27.0, pydantic 2.10.3, pydantic-settings 2.7.0 and python-dotenv 1.0.1;
+  - psycopg2-binary, pytest and ruff are not installed;
+  - the image went from 251 MB to **240 MB**.
+- **All containers rebuilt** (`docker compose up -d --build`), then `demo_setup.py --no-build --no-browser` against the existing stack: exit 0, "Neo4j already holds 13939 skills: import skipped".
+  - The API container has 0 `POSTGRES_*` variables.
+  - With PostgreSQL **stopped**, the API was recreated, started, and answered `/api/v1/health` with 200; Compose did not start PostgreSQL.
+- **Benchmark scripts:**
+  - `import benchmark_queries` works with a `.env` (copy of `.env.example`) in the working directory;
+  - `run_benchmark.py --quick`: 15/15 cases identical in both databases.
+- **Local, with both Neo4j instances:**
+  - pytest 141 passed (50 unit, 63 API, 12 fixture graph, 16 ESCO), coverage 97%;
+  - ruff clean for the backend and the scripts;
+  - frontend ESLint clean, Vitest 31 passed.
+
+### Student Check — 3 Short Questions
+1. **Why does the Dockerfile not simply run `pip install .`?**
+   → That needs the source code copied in before the install step. Then every code change invalidates Docker's cache and reinstalls all dependencies. Reading only `pyproject.toml` with `tomllib` keeps the single list and the fast rebuilds.
+2. **Why was `extra="ignore"` necessary, and is it safe?**
+   → The `.env` file is shared: Docker Compose, the host scripts and the API all read it, so it contains keys the API does not know. With the default `forbid`, the API settings refused such a file and crashed. Ignoring unknown keys is safe, because every setting the API *does* use is still typed and validated. A typo in a known key's *value* still fails. The only risk: a misspelled key *name* is now silently ignored.
+3. **The API no longer waits for PostgreSQL. What did you verify?**
+   → The API container has no `POSTGRES_*` variables any more. With PostgreSQL stopped, the API was recreated and started, Compose did not start PostgreSQL, and `/api/v1/health` answered 200. PostgreSQL stays in `docker-compose.yml` for the benchmark scripts, and `run_benchmark.py --quick` still passed 15/15.

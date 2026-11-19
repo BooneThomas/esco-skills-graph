@@ -1,9 +1,9 @@
-"""Verify that the ESCO CSV files are present in data/ and have the expected columns.
+"""Check (NOT download) the ESCO CSV files in data/: present, with the expected columns.
 
+Despite its name (kept from the project plan), this script downloads nothing.
 ESCO cannot be downloaded automatically: the official site asks for an email address
-and sends a download link. This script therefore does NOT download anything. It
-prints the manual download steps and checks that the files you placed in data/ are
-the ones the import needs.
+and sends a download link. The script prints those manual download steps and checks
+that the files you placed in data/ are the ones the import needs.
 
 Usage (from the repository root):
     python scripts/download_esco.py

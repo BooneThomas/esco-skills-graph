@@ -65,9 +65,9 @@ data/
   ... (other files, not needed for the core import)
 ```
 
-Check the files and inspect the data (Python 3.12, standard library only):
+Check the files and inspect the data (Python 3.12, standard library only). The download itself is manual (steps above); `download_esco.py` only verifies the result and prints those steps if something is missing:
 ```bash
-python scripts/download_esco.py   # verifies files and columns
+python scripts/download_esco.py   # CHECKS files and columns; despite its name it downloads nothing
 python scripts/inspect_esco.py    # data-quality report -> data/inspection_report.txt
 ```
 
