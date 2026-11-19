@@ -115,6 +115,9 @@ curl "http://localhost:8000/api/v1/skills/search?q=python"
 # Related skills: the skill URI must be URL-encoded; source = esco | cooccurrence | both
 curl "http://localhost:8000/api/v1/skills/http%3A%2F%2Fdata.europa.eu%2Fesco%2Fskill%2Fccd0a1d9-afda-43d9-b901-96344886e14d/related?source=both&depth=2&limit=10"
 
+# Graph neighbourhood for the frontend (nodes + edges, max 100 nodes)
+curl "http://localhost:8000/api/v1/skills/http%3A%2F%2Fdata.europa.eu%2Fesco%2Fskill%2Fccd0a1d9-afda-43d9-b901-96344886e14d/neighbourhood?depth=1&limit=30"
+
 # Search occupations
 curl "http://localhost:8000/api/v1/occupations/search?q=software%20developer"
 
@@ -152,21 +155,45 @@ cd backend
 pip install -e ".[dev]"
 ```
 
-Run tests:
+The tests have four layers (ADR-010):
+
+| Layer | Folder | Needs | In CI |
+|---|---|---|---|
+| Unit | `tests/test_*_service.py` | nothing (fake driver) | yes |
+| API | `tests/test_routers/` | nothing (services replaced) | yes |
+| Fixture graph (end-to-end) | `tests/graph_fixture/` | test Neo4j on port 7688 with a tiny hand-made graph, loaded by the tests | yes (service container) |
+| ESCO data | `tests/integration/` | the dev Neo4j with the full ESCO import | no (skipped) |
 
 ```bash
-pytest tests/ -v                 # unit + API tests; integration tests run if Neo4j is up
-pytest tests/integration -v      # only the integration tests (needs imported ESCO data)
+docker compose --profile test up -d neo4j-test   # throw-away test Neo4j on port 7688
+cd backend
+pytest tests/ -v -rs                              # all layers; -rs shows why tests were skipped
+pytest tests/ --cov=app --cov-report=term-missing --cov-fail-under=80
 ```
 
-Integration tests connect to `NEO4J_URI_LOCAL` (default `bolt://localhost:7687`) and are skipped automatically when Neo4j is not reachable, so CI stays green without a database.
+Tests whose database is not reachable are **skipped**, not failed. The fixture-graph tests refuse to run against a database that holds more than 100 skills, so they can never wipe the ESCO data.
 
-Run linting:
+Run linting (backend and scripts):
 
 ```bash
-ruff check app/ tests/
-ruff format --check app/ tests/
+cd backend
+ruff check app/ tests/ && ruff format --check app/ tests/
+ruff check --config pyproject.toml ../scripts/ && ruff format --check --config pyproject.toml ../scripts/
 ```
+
+---
+
+## Logs and Errors
+
+Each request is logged as one line with key=value fields:
+
+```
+2026-11-19 18:40:37,596 level=INFO logger=app request method=GET path=/api/v1/skills/http://x/y/related status=422 duration_ms=1.1
+```
+
+Follow the logs with `docker compose logs -f api`. Set `LOG_LEVEL=DEBUG` for more detail.
+
+Every error response has the same shape, `{"detail": "...", "status_code": 404}`. A 422 also lists the invalid fields, and 503 means that Neo4j is unreachable. See PROJECT_PLAN section 5.
 
 ---
 
@@ -174,14 +201,16 @@ ruff format --check app/ tests/
 
 All variables are documented in [`.env.example`](.env.example). The defaults work for local Docker development without any changes.
 
-| Variable | Default | Description |
-|---|---|---|
-| `NEO4J_AUTH` | `neo4j/skillsgraph` | Neo4j username/password |
-| `NEO4J_URI` | `bolt://neo4j:7687` | Bolt URI (inside Docker) |
-| `POSTGRES_USER` | `benchmark` | PostgreSQL user |
-| `POSTGRES_PASSWORD` | `benchmark` | PostgreSQL password |
-| `POSTGRES_DB` | `esco_benchmark` | PostgreSQL database name |
-| `LOG_LEVEL` | `INFO` | API log level (DEBUG/INFO/WARNING/ERROR) |
+| Variable | Default | Used by | Description |
+|---|---|---|---|
+| `NEO4J_AUTH` | `neo4j/skillsgraph` | Neo4j container, API, scripts | Neo4j username/password |
+| `NEO4J_URI` | `bolt://neo4j:7687` | API (inside Docker) | Bolt URI of Neo4j inside the Docker network |
+| `NEO4J_URI_LOCAL` | `bolt://localhost:7687` | scripts, ESCO-data tests | Bolt URI from the host |
+| `NEO4J_TEST_URI` | `bolt://localhost:7688` | fixture-graph tests | Test Neo4j (`neo4j-test` service / CI) |
+| `NEO4J_TEST_AUTH` | `neo4j/testpassword` | fixture-graph tests | Test Neo4j credentials |
+| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | `benchmark` / `benchmark` / `esco_benchmark` | PostgreSQL, benchmark scripts | PostgreSQL credentials and database |
+| `POSTGRES_HOST_LOCAL` / `POSTGRES_PORT` | `localhost` / `5432` | benchmark scripts | PostgreSQL from the host |
+| `LOG_LEVEL` | `INFO` | API | Log level (DEBUG/INFO/WARNING/ERROR) |
 
 ---
 

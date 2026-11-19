@@ -153,3 +153,38 @@ A second warm run (same seed and cases, cold measurement skipped) gave medians w
 - **PostgreSQL** is the better choice for shallow lookups, sparse graphs, many small queries, cold-start-sensitive deployments, and data that is mainly tabular or already in PostgreSQL.
 - **Neo4j** pays off when the work per query grows with the neighbourhood: here, co-occurrence for skills with ≥ 100 occupations. It also pays off for variable-length or path queries that are hard to write and plan in SQL (11 vs 29 lines, and no planner trap).
 - **For this project:** both databases answer every warm query in under 25 ms (median). Neo4j is chosen for the expressiveness of the graph queries and for the co-occurrence workload, **not** because it is faster in general. On this dataset it often is not.
+
+## 9. Addendum (Phase 7): `session.run` in the API
+
+After Phase 6 the API switched from `driver.execute_query` (managed transaction) to `session.run` (auto-commit transaction), to cut the fixed cost per query (ADR-011). To measure the effect fairly, the warm benchmark was run **twice back to back** on 2026-11-19 (17:46–17:48 UTC), once with each call style, with the same cases, seed and run counts.
+
+The summaries are in `benchmark/results/phase7_ab_execute_query.csv` and `phase7_ab_session_run.csv`. To reproduce: `python scripts/run_benchmark.py --cold-rounds 0 --neo4j-call session_run`.
+
+**Important:** in this session the whole machine was faster than during the Phase 6 run. PostgreSQL, which did not change, also dropped, e.g. co-occurrence small from 3.42 to about 1.77 ms. Only compare the two columns of this table with each other, not with the Phase 6 tables above.
+
+| Query | Stratum | Neo4j execute_query | Neo4j session.run | PostgreSQL (median of both runs) | PG / Neo4j with session.run |
+|---|---|---|---|---|---|
+| cooccurrence | large (>=100 occ.) | 10.11 | 9.39 | 13.93 | 1.48 |
+| cooccurrence | medium (10-20 occ.) | 4.19 | 3.97 | 4.05 | 1.02 |
+| cooccurrence | small (2-4 occ.) | 2.96 | 2.06 | 1.76 | 0.86 |
+| related_depth_1 | high (>=15 rel.) | 3.30 | 2.38 | 2.39 | 1.00 |
+| related_depth_1 | low (1 rel.) | 2.75 | 1.73 | 1.66 | 0.96 |
+| related_depth_1 | medium (3-5 rel.) | 2.87 | 1.96 | 1.72 | 0.88 |
+| related_depth_2 | high (>=15 rel.) | 3.84 | 2.79 | 2.69 | 0.96 |
+| related_depth_2 | low (1 rel.) | 2.80 | 1.88 | 1.75 | 0.93 |
+| related_depth_2 | medium (3-5 rel.) | 3.11 | 2.09 | 1.83 | 0.88 |
+| related_depth_3 | high (>=15 rel.) | 4.48 | 3.75 | 3.09 | 0.82 |
+| related_depth_3 | low (1 rel.) | 3.12 | 2.20 | 1.86 | 0.84 |
+| related_depth_3 | medium (3-5 rel.) | 3.34 | 2.44 | 1.99 | 0.81 |
+| related_depth_4 | high (>=15 rel.) | 5.16 | 4.03 | 3.37 | 0.84 |
+| related_depth_4 | low (1 rel.) | 3.85 | 2.74 | 2.14 | 0.78 |
+| related_depth_4 | medium (3-5 rel.) | 3.74 | 2.90 | 2.17 | 0.75 |
+
+**What changed:**
+- Neo4j became 0.2–1.1 ms faster per query (median).
+- With `session.run`, PostgreSQL is still faster on every RELATED_TO depth, but only by 1.0–1.3× (it was 1.5–2×).
+- Co-occurrence for medium skills is now a tie.
+- Neo4j's lead on co-occurrence for large skills stays (1.48× in this session).
+
+The conclusions of section 8 keep their direction; the margins are smaller.
+

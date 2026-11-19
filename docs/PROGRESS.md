@@ -79,21 +79,24 @@
 - [x] Run benchmark (warm + 3 cold rounds) + warm repeat run for reproducibility
 - [x] Write `docs/BENCHMARK.md` with analysis
 - [x] ADR-009 (method, results, when to choose which)
-- [ ] Consider in Phase 7: `session.run` instead of `execute_query` (~1.8 ms less fixed cost per query); pin the Neo4j image version
+- [x] Follow-ups moved to Phase 7 (student): `session.run` and pinning the Neo4j image
 
-## Phase 7: Backend Hardening
-- [ ] Review and improve error handling
-- [ ] Add structured logging
-- [ ] Add input validation edge cases
-- [ ] Create test fixtures (`conftest.py`)
-- [ ] Write comprehensive unit tests
-- [ ] Write integration tests
-- [ ] Write API/router tests
-- [ ] Ensure ruff passes clean
-- [ ] Ensure all tests pass with ≥80% coverage
-- [ ] Update CI pipeline (incl. ruff for `scripts/`, decided by student in Phase 2)
-- [ ] Add neighbourhood endpoint
-- [ ] Update README.md
+## Phase 7: Backend Hardening ✅
+- [x] `session.run` (auto-commit) in `database.read`, measured A/B (ADR-011, BENCHMARK.md §9)
+- [x] Pin Neo4j image `neo4j:5.26.33-community` (compose + CI). PostgreSQL left on `16-alpine`: the `16.16-alpine` tag is a different image build than the one benchmarked
+- [x] Review and improve error handling (one format for 404/405/422/503/500)
+- [x] Add structured logging (key=value, request middleware)
+- [x] Add input validation edge cases (ESCO URI format, max 500 skills, path URIs)
+- [x] Create test fixtures (`conftest.py`, `tests/graph_fixture/`, `neo4j-test` compose profile)
+- [x] Write comprehensive unit tests (incl. `test_occupation_service.py`, neighbourhood)
+- [x] Write integration tests (fixture graph end-to-end; ESCO data local)
+- [x] Write API/router tests (`test_errors_and_validation.py`)
+- [x] Ensure ruff passes clean (backend + scripts)
+- [x] Ensure all tests pass with ≥80% coverage (97% local, 96% without databases)
+- [x] Update CI pipeline (scripts lint, Neo4j service container, coverage gate) — green status to be confirmed by the student after push
+- [x] Add neighbourhood endpoint
+- [x] Update README.md
+- [x] ADR-010 (test strategy), ADR-011 (auto-commit reads)
 
 ## Phase 8: Frontend — Project Setup & Graph Explorer
 - [ ] Initialise React + Vite + TypeScript project

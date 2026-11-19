@@ -298,12 +298,21 @@ All responses use JSON. Errors return a standard error object.
 
 ### Standard Error Response
 
+Every error has this shape (Phase 7):
 ```json
 {
   "detail": "Skill with URI 'http://...' not found",
   "status_code": 404
 }
 ```
+
+| Status | When |
+|---|---|
+| 404 | Occupation or skill not found (well-formed URI), or unknown route |
+| 405 | Wrong HTTP method |
+| 422 | Invalid input. The response also has `"errors": [{"field": "query.depth", "message": "..."}]`. URIs must start with `http://data.europa.eu/esco/skill/` or `.../occupation/` (max 200 characters) |
+| 503 | Neo4j unreachable |
+| 500 | Unexpected error (logged with traceback, no internals in the response) |
 
 ### Endpoints
 
@@ -511,6 +520,16 @@ Search occupations by name. Same structure as skill search.
 #### 5.6 `GET /api/v1/skills/{skill_uri}/neighbourhood?depth={depth}&limit={limit}`
 
 **Graph Neighbourhood** — returns nodes and edges for the frontend graph visualisation.
+
+Implemented in Phase 7. The node budget `limit` (centre included) is filled in this order:
+1. the ESCO RELATED_TO skills up to `depth` hops (both directions, nearest first);
+2. the occupations that require the centre skill (essential first, then by label).
+
+Edges are only stored relationships:
+- RELATED_TO between the returned skills, in their stored direction;
+- REQUIRES_SKILL from the returned occupations to the centre.
+
+Co-occurrence is not included: it is not a stored edge, and it has its own endpoint (5.3).
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
@@ -1369,7 +1388,7 @@ esco-skills-graph/
   - Request/response logging (not in production detail, but enough for debugging)
 - [ ] Add input validation edge cases:
   - URI format validation (must start with `http://data.europa.eu/esco/`)
-  - List length limits (max 50 current skills in gap/path requests)
+  - List length limits (max 500 current skills in gap/path requests; ADR-007 — 50 was too low, occupations need up to 178 skills)
   - Handle URL-encoded URIs in path parameters
 - [ ] Create `backend/tests/conftest.py`:
   - Shared fixtures: Neo4j test connection, sample data fixtures
@@ -1416,6 +1435,7 @@ esco-skills-graph/
 **Docs to write:**
 - `BUILD_LOG.md`: testing strategy, coverage results, error handling approach
 - `ADR-010-test-strategy.md`: unit vs integration, mocking vs real DB, Testcontainers decision
+- `ADR-011-neo4j-auto-commit-reads.md`: `session.run` instead of `execute_query` (from the Phase 6 benchmark)
 
 **Questions the student must be able to answer after this phase:**
 1. What is the difference between unit tests and integration tests? Which do you have?
@@ -1484,8 +1504,8 @@ esco-skills-graph/
 
 **Docs to write:**
 - `BUILD_LOG.md`: frontend setup, component structure, how Cytoscape.js is configured
-- `ADR-011-graph-library-cytoscape.md`: why Cytoscape.js, comparison with alternatives
-- `ADR-012-frontend-framework-react.md`: why React + Vite + TypeScript
+- `ADR-012-graph-library-cytoscape.md`: why Cytoscape.js, comparison with alternatives
+- `ADR-013-frontend-framework-react.md`: why React + Vite + TypeScript
 - `GLOSSARY.md`: add React, Vite, TypeScript, Cytoscape.js, canvas rendering, HMR, proxy
 
 **Questions the student must be able to answer after this phase:**

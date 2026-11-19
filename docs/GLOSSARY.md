@@ -184,3 +184,37 @@ PostgreSQL answers a query from the index alone, without reading the table rows,
 
 ## Index-free adjacency
 The storage principle of a native graph database: each node stores direct references to its relationships, so following a relationship costs the same regardless of the total graph size. A relational database instead looks up neighbours through an index (O(log n) per step). Our benchmark shows that this advantage does not automatically win at this data size.
+
+## Unit test vs integration test vs end-to-end test
+- A unit test checks one function in isolation, with fakes for everything outside it (our `FakeDriver`).
+- An integration test checks several real parts together, e.g. a service with a real Neo4j.
+- An end-to-end test goes through the whole chain: HTTP request → router → service → database → JSON response.
+
+Our fixture-graph tests are end-to-end on a tiny graph; our ESCO tests are integration tests on the real data.
+
+## Test fixture
+Prepared state or objects that tests need, created by setup code. In pytest a fixture is a function marked `@pytest.fixture` that a test receives by naming it as a parameter, e.g. `client` or `fixture_driver`. The "fixture graph" is a small, known dataset loaded into a test database, so expected results can be computed by hand.
+
+## Code coverage
+The share of code lines executed by the tests (measured with `pytest-cov`). Our coverage is 96–97%, and CI fails below 80%. High coverage only says that lines *ran*, not that their results were *checked*. 100% is not automatically better: the last percent is often trivial code, and chasing it costs time without catching more bugs.
+
+## Service layer pattern
+Splitting the code into routers (HTTP: validation, status codes) and services (logic and queries, with no HTTP). The router translates the service's domain errors into HTTP errors. Benefits: services can be tested without FastAPI and reused (the learning path reuses the skill gap), and each layer has one job.
+
+## Structured logging
+Log lines with a fixed set of named fields instead of free text, e.g. `level=INFO logger=app request method=GET path=/api/v1/health status=200 duration_ms=1.2`. We use Python's standard `logging` module with a key=value format; no extra library. The level comes from `LOG_LEVEL`.
+
+## Middleware
+Code that runs around every request: before the endpoint and after the response. Our request-logging middleware starts a timer, calls the endpoint, then logs the method, path, status and duration.
+
+## Auto-commit vs managed transaction (Neo4j)
+- `session.run(query)` is an auto-commit transaction: Neo4j commits it by itself, so there is no separate BEGIN/COMMIT exchange. It is cheaper, but the driver does not retry it on transient errors.
+- `driver.execute_query` / `session.execute_read` are managed transactions: BEGIN + RUN + COMMIT, retried automatically.
+
+The API uses auto-commit for its short reads (ADR-011); the import uses managed transactions for its writes.
+
+## CI service container
+An extra container that GitHub Actions starts next to the job, e.g. a Neo4j database, reachable on `localhost`. Our CI starts `neo4j:5.26.33-community` and runs the fixture-graph tests against it.
+
+## Pinning (versions)
+Fixing an exact version (`neo4j:5.26.33-community`, `fastapi==0.115.6`) instead of a moving tag (`neo4j:5-community`), so every build uses exactly the same software. It makes benchmarks and bugs reproducible.

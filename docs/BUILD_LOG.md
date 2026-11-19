@@ -854,3 +854,144 @@ ruff check --config backend/pyproject.toml scripts/
 
 5. **In what scenario would you choose PostgreSQL over Neo4j for a graph-like workload?**
    → When the traversals are shallow or the graph is sparse (as with ESCO's RELATED_TO, where PostgreSQL was faster at every depth), when many small latency-sensitive queries dominate, when cold starts matter, or when the data already lives in PostgreSQL and one database is simpler to operate. Neo4j pays off when the work per query grows with the neighbourhood, or when path queries become hard to write and plan in SQL.
+
+---
+
+## Phase 7 — Backend Hardening
+
+### Decisions at the Start (told to the student before building)
+- **Max current skills stays 500, not the plan's 50.** An occupation requires up to 178 skills; ADR-007 already chose 500. The plan was corrected.
+- **No Testcontainers** (it would be a new library): the plan's other option instead, a Compose test profile plus a CI service container with a small hand-made graph (ADR-010).
+- **`session.run`:** this loses the automatic retry; that trade-off is in ADR-011. The frontend ADRs in the plan were renumbered to 012/013.
+- **The Phase 6 benchmark table stays** (it was measured with `execute_query`); a separate A/B addendum was added.
+- **Only Neo4j is pinned.** The `postgres:16.16-alpine` tag turned out to be a different image build (different image ID) than the `16-alpine` image that was benchmarked, so PostgreSQL was left unchanged. The extra pulled image was removed.
+
+### What Was Built
+- **`app/database.py`:** `read()` now uses `session.run` (an auto-commit transaction) instead of `execute_query`.
+- **`app/main.py`:**
+  - one error format for 404, 405, 422 (with an `errors` list), 503 (Neo4j unreachable) and 500 (logged with traceback, no internals in the response);
+  - a request-logging middleware;
+  - a key=value log format.
+- **`app/models/base.py`:** `SkillUri` / `OccupationUri` (ESCO prefix, at most 200 characters). They are used in the request bodies and, via `SkillUriPath`, in the URL path.
+- **`GET /api/v1/skills/{uri}/neighbourhood`** (plan 5.6): `get_neighbourhood()` plus the `GraphNode` / `GraphEdge` / `NeighbourhoodResponse` models.
+- **`docker-compose.yml`:**
+  - Neo4j pinned to `neo4j:5.26.33-community` (same image ID as the old `5-community`);
+  - a new `neo4j-test` service (profile `test`, port 7688, no volume).
+- **`.github/workflows/ci.yml`:**
+  - a Neo4j service container;
+  - ruff on `scripts/`;
+  - `--cov-fail-under=80`;
+  - `-rs`, which shows why tests were skipped.
+- **Tests:**
+  - `tests/graph_fixture/` (end-to-end on a hand-made graph, 12 tests);
+  - `tests/test_routers/test_errors_and_validation.py`;
+  - `tests/test_occupation_service.py`;
+  - neighbourhood tests;
+  - `tests/fakes.py` updated for `session().run()`;
+  - the ESCO-data fixture now skips when there are fewer than 13,000 skills.
+- **`scripts/run_benchmark.py`:** a `--neo4j-call` option (`execute_query` | `session_run`).
+- **Docs:**
+  - ADR-010 and ADR-011;
+  - BENCHMARK.md §9 (A/B addendum), with `benchmark/results/phase7_ab_*.csv`;
+  - PLAN sections 5 (error table, 5.6) and Phase 7;
+  - README (test layers, logs and errors, all environment variables, neighbourhood example);
+  - GLOSSARY.
+
+### How It Works
+- **Validation order:**
+  1. Pydantic / Query / Path constraints. A bad format gives 422, before any database query.
+  2. The service checks whether the resource exists (404 if not).
+  3. Unexpected database problems: `ServiceUnavailable` / `SessionExpired` give 503; any other exception gives 500.
+- **Error handlers:** FastAPI picks the handler that matches the exception class. `RequestValidationError` is turned into one readable `detail` line ("Invalid request: query.depth: Input should be less than or equal to 4") plus a list of `{field, message}`. The 500 handler logs the full traceback with `logger.exception`, but answers only "Internal server error".
+- **Request logging:** `@app.middleware("http")` measures `time.perf_counter()` around `call_next` and logs `request method=… path=… status=… duration_ms=…`. Query strings are not logged.
+- **Neighbourhood:**
+  - Up to `limit` nodes: first the centre, then the ESCO-related skills (nearest first, the same query as `/related`), then the occupations requiring the centre (essential first).
+  - Edges: the stored RELATED_TO edges between the selected skills (one `WHERE a.uri IN $uris AND b.uri IN $uris` query), plus REQUIRES_SKILL from the occupations to the centre.
+  - 3–4 queries per request.
+- **Fixture graph:**
+  - The session fixture connects to `NEO4J_TEST_URI`.
+  - It refuses databases with more than 100 skills.
+  - It wipes the test database, creates the constraints and the full-text indexes, writes 7 skills, 4 occupations, 12 REQUIRES_SKILL and 4 RELATED_TO relationships, and waits for the indexes (`db.awaitIndexes`).
+  - The `api` fixture overrides `get_driver`, so the real app (routers, services, Cypher) runs against it.
+
+### Code Explained
+- **Why validate the URI format AND check existence?** The format check is free and catches garbage (`"abc"`, the wrong concept type, whitespace, 300+ characters) with a precise 422. Existence can only be checked in the database (404). The two errors mean different things to a client: "your request is malformed" versus "that thing does not exist".
+- **Hand-computable expectations:**
+  - Skill A is required by 3 occupations and the generic skill G by 4; they share 3, so Jaccard = 3 / (3 + 4 − 3) = 0.75.
+  - D shares only one occupation with anything, so nothing qualifies (shared ≥ 2).
+  - These exact numbers came back from the real Cypher on the first run: the algorithm matches its documentation.
+- **Skip vs fail:** a test that needs an unavailable database is skipped with a reason. That keeps CI meaningful: a red CI means broken code, not a missing database.
+- **`raise_server_exceptions=False`:** by default `TestClient` re-raises server errors in the test. To test the 500 *response*, the test turns that off, the same way a real server behaves.
+
+### Results (real)
+- **Tests:**
+
+  | Situation | Passed | Skipped | Coverage |
+  |---|---|---|---|
+  | Locally, both databases | 139 | 0 | 97% |
+  | No database | 111 | 28 | 96% |
+  | Simulated CI (test Neo4j only) | 123 | 16 (ESCO-data tests: "Neo4j has 7 skills") | — |
+
+  - The fixture graph refused the dev database: "holds 13939 skills: refusing to wipe…". The dev database still has 13,939 skills.
+  - ruff gives 0 issues for the backend and the scripts.
+- **`session.run` vs `execute_query`:**
+  - The read function on its own, warm, 300 runs:
+
+    | Query | Before | After |
+    |---|---|---|
+    | Lookup | 3.01 ms | 1.72 ms |
+    | Related, depth 2 | 3.04 ms | 2.32 ms |
+    | Co-occurrence | 9.03 ms | 8.43 ms |
+
+  - Benchmark A/B (back to back, same session): Neo4j medians 0.2–1.1 ms lower.
+  - PostgreSQL's lead on RELATED_TO shrank to 1.0–1.3×.
+  - Neo4j's lead on large co-occurrence: 1.48×.
+  - **Caveat:** the whole machine was faster than during Phase 6 (PostgreSQL dropped too), so only the A/B pair is compared with each other.
+- **Neighbourhood:**
+  - "Python (computer programming)", depth 2, limit 20: 20 nodes, 19 edges.
+  - The most generic skill, default limit 50: 50 nodes (skills and occupations).
+- **Docker:**
+  - The rebuilt API logs `level=INFO logger=app request method=GET … status=422 duration_ms=1.4`.
+  - Neo4j was recreated on the pinned image; the data was kept (named volume).
+  - The first query after the restart took 759 ms (cold start, as in ADR-009).
+
+### Problems Met and Solutions
+- **5 router tests failed after adding URI validation.** They used fake URIs like `u:a` and `http://x/occ`, which now (correctly) give 422. They were changed to well-formed URIs that do not exist, so they still test the 404.
+- **Python script edit corrupted a test file:** the position was computed before a replacement changed the text length. It was repaired by hand and re-checked with ruff and pytest.
+- **Mixed file encoding:** text piped from Python on Windows was written as cp1252. BENCHMARK.md was repaired to UTF-8 and verified.
+- **A test fake returned `None` where a model was expected,** which produced a 500 from response validation. The fake now raises `NotFoundError`, so the test only checks the input limit.
+- **`if remaining` with a negative number** would have been truthy. The guard is now `remaining > 0`; it cannot happen with the real query, but the code no longer relies on that.
+
+### Not Verified Here
+- **CI on GitHub:** the workflow YAML parses, and the same commands with the same environment variables pass locally against a Neo4j on 7688. Whether GitHub Actions turns green can only be seen after the push (Actions tab).
+
+### How to Run / Test
+```bash
+docker compose --profile test up -d neo4j-test     # test Neo4j on 7688 (stop: docker compose --profile test stop neo4j-test)
+cd backend
+pytest tests/ -v -rs --cov=app --cov-report=term-missing --cov-fail-under=80
+ruff check app/ tests/ && ruff format --check app/ tests/
+ruff check --config pyproject.toml ../scripts/
+cd .. && docker compose up -d --build api && docker compose logs -f api
+```
+
+### Student Check — 5 Questions
+
+1. **What is the difference between unit tests and integration tests? Which do you have?**
+   → A unit test checks one piece of logic in isolation, with fakes for its dependencies. An integration test runs real components together. We have four layers:
+   - unit tests with a `FakeDriver`;
+   - API tests with the services replaced;
+   - end-to-end tests on a real Neo4j with a tiny hand-made graph (these also run in CI);
+   - integration tests on the real ESCO data (local only).
+
+2. **How do you test a FastAPI endpoint without starting a real server?**
+   → With `TestClient(app)`. It calls the ASGI app directly in the same process (via httpx), so no port or uvicorn is needed. Dependencies are replaced with `app.dependency_overrides[get_driver] = ...`, and services with `monkeypatch`. For the 500 test we use `raise_server_exceptions=False`, so the client receives the error response as a real server would send it.
+
+3. **What is code coverage, and why is 100% coverage not necessarily better than 80%?**
+   → The share of lines executed by the tests: 97% here, and CI demands 80%. Coverage shows what *ran*, not what was *checked*: a test without good asserts still counts. The last few percent are often trivial or hard-to-reach code (e.g. the driver factory). Asserting the right behaviour, as with the hand-computed fixture values, is worth more than chasing 100%.
+
+4. **How does the service layer pattern work, and why separate routers from services?**
+   → Routers handle HTTP: validating parameters and bodies, choosing status codes, translating `NotFoundError` into a 404. Services hold the logic and the Cypher, with no knowledge of HTTP. Each layer can be tested on its own: services with a fake driver, routers with fake services. Services can also be reused: the learning path calls the skill gap service directly.
+
+5. **What structured logging library do you use, and how are log levels configured?**
+   → No extra library: Python's standard `logging` with a key=value format (`level=… logger=… request method=… path=… status=… duration_ms=…`). That avoids a new dependency and is still easy to grep or parse. A middleware writes one line per request, and the 500 handler logs the traceback. The level comes from the `LOG_LEVEL` environment variable (default INFO), read through pydantic-settings.

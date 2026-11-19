@@ -55,6 +55,7 @@ from neo4j import Driver, RoutingControl
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_OUT = REPO_ROOT / "benchmark" / "results"
 SEED = 42
+NEO4J_CALL = "execute_query"  # set from --neo4j-call in main()
 SKILLS_PER_STRATUM = 3
 
 COOC_STRATA = {
@@ -98,11 +99,20 @@ def neo4j_runner(driver: Driver, case: Case) -> Callable[[], list[tuple]]:
     else:
         query, params = q.cypher_related(case.depth or 1), {"uri": case.uri, "limit": q.LIMIT}
 
-    def run() -> list[tuple]:
+    if NEO4J_CALL == "session_run":
+        # Auto-commit transaction, as the API does since Phase 7 (ADR-011).
+        def run() -> list[tuple]:
+            with driver.session(default_access_mode=neo4j.READ_ACCESS) as session:
+                return [tuple(r.values()) for r in session.run(query, params)]
+
+        return run
+
+    # Managed transaction, as the API did until Phase 6 (the committed results).
+    def run_managed() -> list[tuple]:
         records, _, _ = driver.execute_query(query, params, routing_=RoutingControl.READ)
         return [tuple(r.values()) for r in records]
 
-    return run
+    return run_managed
 
 
 def postgres_runner(conn: Any, case: Case) -> Callable[[], list[tuple]]:
@@ -358,6 +368,7 @@ def metadata(args: argparse.Namespace, driver: Driver, conn: Any) -> dict:
         "postgres_settings": pg_settings,
         "python": platform.python_version(),
         "neo4j_driver": neo4j.__version__,
+        "neo4j_call": NEO4J_CALL,
         "psycopg2": psycopg2.__version__,
         "platform": platform.platform(),
         "cpu_count": os.cpu_count(),
@@ -430,7 +441,16 @@ def main() -> int:
     parser.add_argument(
         "--quick", action="store_true", help="harness test: 1 skill/stratum, 2+5 runs, no cold"
     )
+    parser.add_argument(
+        "--neo4j-call",
+        choices=["execute_query", "session_run"],
+        default="execute_query",
+        help="how the Neo4j driver runs a query (Phase 6 results: execute_query; API since "
+        "Phase 7: session_run)",
+    )
     args = parser.parse_args()
+    global NEO4J_CALL
+    NEO4J_CALL = args.neo4j_call
     if args.quick:
         args.warmup, args.runs, args.cold_rounds, args.per_stratum = 2, 5, 0, 1
 
