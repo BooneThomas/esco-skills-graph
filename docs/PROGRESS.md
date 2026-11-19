@@ -15,16 +15,19 @@
 - [x] Create `.github/workflows/ci.yml`
 - [x] Create `README.md`
 - [x] Create `docs/` folder structure with templates
-- [ ] Verify `docker compose up` starts Neo4j and Postgres — **TO DO by student** (run `docker compose up -d neo4j postgres`)
-- [ ] Verify API health endpoint responds — **TO DO by student** (run `docker compose up -d api` then `curl http://localhost:8000/api/v1/health`)
+- [x] Verify `docker compose up` starts Neo4j and Postgres (verified by student)
+- [x] Verify API health endpoint responds (verified by student)
+- [x] Add `CLAUDE.md` with session-start instructions and working rules
 
-## Phase 1: ESCO Data Acquisition & Inspection
-- [ ] Create `scripts/download_esco.py` (instructions / verification)
-- [ ] Download ESCO CSV files
-- [ ] Place CSV files in `data/` directory
-- [ ] Create `scripts/inspect_esco.py`
-- [ ] Run inspection script, save output
-- [ ] Document findings in BUILD_LOG.md
+## Phase 1: ESCO Data Acquisition & Inspection ✅
+- [x] Create `scripts/download_esco.py` (instructions / verification)
+- [x] Download ESCO CSV files (v1.2.1, English)
+- [x] Place CSV files in `data/` directory
+- [x] Create `scripts/inspect_esco.py`
+- [x] Run inspection script, save output (16/16 checks pass)
+- [x] Document findings in BUILD_LOG.md
+- [x] ADR-003 (ESCO version), glossary terms, plan section 4 updated with real values
+- [ ] OPEN before Phase 2: decide how to handle the sparse, directed skill-skill relations (student decision, then ADR-004)
 
 ## Phase 2: Graph Modelling & Neo4j Import
 - [ ] Create `scripts/import_neo4j.py` (idempotent import)
