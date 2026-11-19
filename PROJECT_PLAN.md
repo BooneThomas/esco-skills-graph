@@ -124,30 +124,30 @@ Data flow:
 
 | Fact | Value |
 |---|---|
-| **Version** | ESCO v1.2.1 (December 2025) — TO VERIFY exact version at download time |
+| **Version** | ESCO v1.2.1 (last update 10/12/2025), English CSV — verified in Phase 1, see ADR-003 |
 | **Source** | https://esco.ec.europa.eu → Download section → CSV format, English |
 | **Licence** | Commission Decision 2011/833/EU — free reuse with attribution: *"This service uses the ESCO classification of the European Commission."* Must indicate if data is modified. |
-| **Occupations** | ~3,039 occupation concepts (type `OC`) + ISCO groups (type `OG`) |
-| **Skills** | ~13,939 skills/competences/knowledge concepts (type `SK`) + skill groups (type `SG`) |
-| **Occupation–Skill relations** | Several hundred thousand rows (essential + optional) — TO VERIFY: exact count after import |
-| **Skill–Skill relations** | Present in `skillSkillRelations.csv` — relation type `related` (associative) — TO VERIFY: exact count after import |
-| **Skill hierarchy** | `broaderRelationsSkillPillar.csv` — broader/narrower relations between skills and skill groups |
-| **Occupation hierarchy** | `broaderRelationsOccPillar.csv` — broader/narrower relations between occupations and ISCO groups |
+| **Occupations** | 3,039 distinct occupations (conceptType `Occupation`; 3,043 rows, 4 URIs duplicated) + 619 ISCO groups (conceptType `ISCOGroup`) |
+| **Skills** | 13,939 distinct skills (conceptType `KnowledgeSkillCompetence`; 13,960 rows, 21 URIs duplicated) + 640 skill groups (conceptType `SkillGroup`) |
+| **Occupation–Skill relations** | 126,051 rows: 67,600 essential + 58,451 optional (verified Phase 1) |
+| **Skill–Skill relations** | 5,818 rows: 5,629 optional + 189 essential. DIRECTED (`esco:relatedEssentialSkill` / `esco:relatedOptionalSkill`), not symmetric `skos:related`. Sparse: see BUILD_LOG Phase 1 (verified Phase 1) |
+| **Skill hierarchy** | `broaderRelationsSkillPillar_en.csv` — 20,819 rows (skill→group 13,723, skill→skill 6,460, group→group 636) |
+| **Occupation hierarchy** | `broaderRelationsOccPillar_en.csv` — 3,648 rows (occupation→ISCO 1,791, occupation→occupation 1,248, ISCO→ISCO 609) |
 
 ### CSV Files Used
 
 | File | What We Import | Key Columns |
 |---|---|---|
-| `occupations.csv` | Occupation nodes | `conceptUri`, `conceptType` (OC), `iscoGroup`, `preferredLabel`, `description` |
-| `skills.csv` | Skill/Knowledge nodes | `conceptUri`, `conceptType` (SK), `skillType`, `reuseLevel`, `preferredLabel`, `description` |
-| `occupationSkillRelations.csv` | REQUIRES_SKILL relationships | `occupationUri`, `skillUri`, `relationType` (essential/optional) |
-| `skillSkillRelations.csv` | RELATED_TO relationships (skill↔skill) | `skillUri` (or `sourceConceptUri`), `relatedSkillUri` (or `targetConceptUri`), `relationType` |
-| `broaderRelationsSkillPillar.csv` | BROADER_THAN relationships (skill hierarchy) | `conceptUri`, `broaderUri` |
-| `broaderRelationsOccPillar.csv` | PART_OF relationships (occupation hierarchy) | `conceptUri`, `broaderUri` |
-| `ISCOGroups.csv` | ISCOGroup nodes (top-level occupation groupings) | `conceptUri`, `iscoGroup`, `preferredLabel`, `description` |
-| `skillGroups.csv` | SkillGroup nodes | `conceptUri`, `preferredLabel`, `description` |
+| `occupations_en.csv` | Occupation nodes | `conceptUri`, `conceptType` (`Occupation`), `iscoGroup` (4-digit code), `preferredLabel`, `description`, `code` |
+| `skills_en.csv` | Skill/Knowledge nodes | `conceptUri`, `conceptType` (`KnowledgeSkillCompetence`), `skillType`, `reuseLevel`, `preferredLabel`, `description` |
+| `occupationSkillRelations_en.csv` | REQUIRES_SKILL relationships | `occupationUri`, `skillUri`, `relationType` (essential/optional), `skillType` |
+| `skillSkillRelations_en.csv` | Skill→skill relationships (directed) | `originalSkillUri`, `originalSkillType`, `relationType` (essential/optional), `relatedSkillType`, `relatedSkillUri` |
+| `broaderRelationsSkillPillar_en.csv` | BROADER_THAN relationships (skill hierarchy) | `conceptType`, `conceptUri`, `broaderType`, `broaderUri` |
+| `broaderRelationsOccPillar_en.csv` | PART_OF relationships (occupation hierarchy) | `conceptType`, `conceptUri`, `broaderType`, `broaderUri` |
+| `ISCOGroups_en.csv` | ISCOGroup nodes (top-level occupation groupings) | `conceptUri`, `code`, `preferredLabel`, `description` |
+| `skillGroups_en.csv` | SkillGroup nodes | `conceptUri`, `preferredLabel`, `description`, `code` |
 
-> **Note:** Column names above are based on research. The import script (Phase 1–2) must verify actual column headers in the downloaded CSV files and adapt if needed. Mark any discrepancy in BUILD_LOG.md.
+> **Note:** Column names verified against the real ESCO v1.2.1 headers in Phase 1 (`scripts/download_esco.py` checks them). Differences from the original research are listed in BUILD_LOG.md, Phase 1.
 
 ### Node Labels and Properties
 
@@ -195,12 +195,12 @@ Data flow:
     -- property, but this matters only at scale we won't reach.
 
 (:Skill)-[:RELATED_TO]->(:Skill)
-    -- Associative relationship from ESCO's skillSkillRelations.
-    -- This is the primary edge for multi-hop "related skills" traversal.
-    -- These are UNDIRECTED semantically (ESCO uses skos:related, which is
-    -- symmetric), but Neo4j requires a direction. We store one direction
-    -- and query with undirected pattern matching: (s1)-[:RELATED_TO]-(s2).
-    -- ADR will document this decision.
+    -- Relationship from ESCO's skillSkillRelations.
+    -- PHASE 1 FINDING: the CSV is DIRECTED (esco:relatedEssentialSkill /
+    -- esco:relatedOptionalSkill, 95% skill -> knowledge), not symmetric
+    -- skos:related, and sparse (5,818 rows, 40.5% of skills involved).
+    -- OPEN DECISION before Phase 2 (student): direction handling and whether
+    -- related skills / learning path also use other edges. See BUILD_LOG Phase 1.
 
 (:Skill)-[:BROADER_THAN]->(:Skill)
     -- Hierarchical: a skill is broader than (more general than) another.
@@ -223,7 +223,7 @@ Data flow:
 |---|---|
 | **Occupation and Skill as separate node labels** (not one generic "Concept" label) | Cypher queries are clearer with explicit labels. Label-based filtering is faster in Neo4j (label scan vs property filter). It matches the ESCO domain model. |
 | **`relationType` as a relationship property** (not separate relationship types) | Simplifies "give me all skills for this occupation" queries. See note above. |
-| **RELATED_TO stored directionally, queried undirectionally** | Neo4j requires a direction on every relationship. ESCO's `skos:related` is symmetric. We import one direction and use `()-[:RELATED_TO]-()` (undirected) in Cypher. |
+| **RELATED_TO direction** | OPEN (Phase 1 finding): ESCO's skill-skill relation is directed, not symmetric `skos:related`. To be decided with the student before Phase 2 and recorded in an ADR. |
 | **BROADER_THAN direction: broad → narrow** | Intuitive: "Python programming" is narrower than "programming". Following the edge means "get more specific". Traversing against the edge means "get more general". |
 | **SkillGroup and ISCOGroup as separate labels** | They exist in the ESCO data and provide hierarchy. Omitting them would lose the taxonomic structure. They are needed for navigating the skill/occupation tree, but not for the core API queries. |
 | **URI as the unique identifier** (not an auto-increment ID) | ESCO concepts are identified by URIs globally. Using the URI as our ID ensures idempotent imports (MERGE on URI), cross-referencing with ESCO, and no artificial ID mapping. |

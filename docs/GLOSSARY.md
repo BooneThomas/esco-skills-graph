@@ -32,7 +32,7 @@ A data structure that speeds up lookups. Without an index, the database scans ev
 A rule that the database enforces. A uniqueness constraint ensures that no two nodes with the same label can have the same value for a property. Example: `REQUIRE (s:Skill) s.uri IS UNIQUE` — no two Skill nodes can have the same URI. Creating a constraint also creates an index.
 
 ## ESCO
-**European Skills, Competences, Qualifications and Occupations** — an open classification system published by the European Commission. It contains ~3,039 occupations and ~13,939 skill/knowledge concepts, linked by typed relationships. It is the dataset this project is built on. Available at https://esco.ec.europa.eu.
+**European Skills, Competences, Qualifications and Occupations** — an open classification system published by the European Commission. Version v1.2.1 (used here, see ADR-003) contains 3,039 occupations and 13,939 skill/knowledge concepts, linked by 126,051 occupation-skill relations. Skills are typed as "skill/competence" (what you can do) or "knowledge" (what you know), and have a `reuseLevel` (transversal, cross-sector, sector-specific, occupation-specific). It is the dataset this project is built on. Available at https://esco.ec.europa.eu.
 
 ## ISCO
 **International Standard Classification of Occupations** — a hierarchical classification of occupations published by the International Labour Organization (ILO). ESCO occupations are grounded in ISCO-08 (the 2008 version). Example: ISCO group "2512" = "Software developers."
@@ -78,3 +78,15 @@ A fast Python linter and formatter written in Rust. It replaces three separate t
 
 ## Lifespan (FastAPI)
 A modern way to handle startup and shutdown events in FastAPI. Using `@asynccontextmanager`, code before `yield` runs at application startup and code after `yield` runs at shutdown. Preferred over the deprecated `@app.on_event("startup")` pattern.
+
+## Data quality
+How fit a dataset is for its purpose: complete (no missing values where they matter), unique (no unintended duplicates), consistent (references point to things that exist) and valid (values from the expected set). Example: the Phase 1 inspection found 21 skill URIs that appear twice in `skills_en.csv`; the copies differ only in `modifiedDate`, so they are harmless if the import keeps one node per URI.
+
+## Referential integrity
+Every reference in one table (or file) points to a record that actually exists in another. Example: every `skillUri` in `occupationSkillRelations_en.csv` must exist as a `conceptUri` in `skills_en.csv`. The inspection script checks this for all relation files; in ESCO v1.2.1 there are 0 broken references.
+
+## Idempotent
+An operation is idempotent if running it once or many times gives the same result. Example: an import that uses Cypher `MERGE (s:Skill {uri: $uri})` creates the node the first time and finds the existing node the second time, so re-running the import never creates duplicates. `CREATE` would not be idempotent.
+
+## Connected component
+A group of nodes in which every node can reach every other node by following edges (ignoring direction), with no edges to nodes outside the group. Example: the ESCO skill-skill relations form 631 components; the largest contains 2,724 skills, and 247 are isolated pairs. A path between two skills only exists if they are in the same component.
