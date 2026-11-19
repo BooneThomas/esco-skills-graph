@@ -25,7 +25,8 @@ We chose **FastAPI** because it provides the validation (Pydantic), documentatio
 
 ## Consequences
 - **Positive:** Auto-generated Swagger docs at `/docs`. Pydantic validates all inputs automatically. Type hints make the code self-documenting.
-- **Negative:** FastAPI's dependency injection pattern has a learning curve. `@app.on_event("startup")` is deprecated in newer versions (use `lifespan` context manager) — we use it here for simplicity and will note the deprecation.
+- **Negative:** FastAPI's dependency injection pattern has a learning curve. `@app.on_event("startup")` is deprecated in newer versions. (Correction: the code never used it. `main.py` uses the `lifespan` context manager, which creates the Neo4j driver at startup and closes it at shutdown.)
+- **Sync mode in practice:** the endpoints are plain `def` functions. FastAPI runs them in a thread pool, so the synchronous Neo4j driver does not block the event loop.
 - **Risks:** If we later need WebSocket support or SSE, FastAPI supports it natively.
 
 ## When I Would Choose Differently

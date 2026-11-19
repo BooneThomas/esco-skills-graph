@@ -38,3 +38,10 @@ We chose **Neo4j (Community Edition, v5.x)** because:
 
 ## When I Would Choose Differently
 If the project needed to handle tens of millions of nodes with real-time updates and horizontal scaling, I would evaluate **Neo4j AuraDB** (managed) or **Amazon Neptune**. If the graph queries stayed simple (depth 1–2 only) and the team was SQL-expert, **PostgreSQL with recursive CTEs** might be sufficient.
+
+## Update after the benchmark (Phases 6–7)
+This ADR was written in Phase 0, before any measurement. Two statements above do not hold up:
+- **"Recursive CTEs are ... slow at depth 3+":** not confirmed on ESCO. PostgreSQL was faster at every RELATED_TO depth from 1 to 4 (1.5–2× in Phase 6, 1.0–1.3× after ADR-011), because the ESCO skill-skill graph is sparse. Neo4j was faster only for co-occurrence on large skills (1.24× in Phase 6, 1.48× in the Phase 7 A/B run). See ADR-009 and `docs/BENCHMARK.md`.
+- **"TechWolf uses it":** this was an assumption, not verified anywhere in this project. Do not present it as a fact.
+
+The decision itself stands, but its justification is now the measured one: Cypher expresses the multi-hop and co-occurrence queries much more simply (6–11 lines vs 24–29 lines of SQL, without the planner trap of ADR-009), and the co-occurrence workload is where Neo4j wins. It is not "graph databases are always faster".
