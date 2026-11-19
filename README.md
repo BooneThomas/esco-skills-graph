@@ -129,6 +129,20 @@ Learning path: same body, `POST http://localhost:8000/api/v1/learning-path`. It 
 
 ---
 
+## Benchmark (Neo4j vs PostgreSQL)
+
+With both databases running and Neo4j imported:
+
+```bash
+python scripts/import_postgres.py       # same data into PostgreSQL, counts checked vs Neo4j (~15 s)
+python scripts/run_benchmark.py --quick # harness test (~1 min, no container restarts)
+python scripts/run_benchmark.py         # full run (a few minutes; restarts the neo4j/postgres containers 3x)
+```
+
+Results: `benchmark/results/benchmark_results.json` / `.csv`; analysis: [docs/BENCHMARK.md](docs/BENCHMARK.md).
+
+---
+
 ## Running Tests
 
 Install dev dependencies locally (optional — CI runs these automatically):

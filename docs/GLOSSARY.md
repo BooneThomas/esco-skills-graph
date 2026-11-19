@@ -160,3 +160,27 @@ The same input always gives the same output. The learning path ends every sort w
 
 ## Batching (queries)
 Sending the work for many items in one query instead of one query per item. The learning path asks the proximity of all missing skills in one `UNWIND $missingUris` query (plus one for tier 2) instead of up to 2 queries per skill. That means fewer network round trips and lets the database plan the work once.
+
+## Benchmark
+A repeatable measurement that compares the performance of systems under the same conditions: same data, same queries, same machine, same method. Our benchmark compares Neo4j and PostgreSQL on two queries and first checks that both return exactly the same rows. Otherwise you would be comparing different work.
+
+## Recursive CTE
+A SQL query that refers to itself: `WITH RECURSIVE walk AS (base case UNION recursive case)`. The base case gives the direct neighbours; the recursive case joins the previous level with the edge table again, until a depth limit. It is how SQL simulates a graph traversal: each level is one extra join.
+
+## Wall-clock time
+The real elapsed time as a clock on the wall would measure it, including network, driver and waiting, not only the database's internal work. We measure client-side wall-clock time (`time.perf_counter`) from sending the query until all rows are received, because that is what the API experiences.
+
+## Percentile (median, p95)
+The value below which a given share of the measurements falls. The median (p50) is the middle value: half the runs are faster. p95: 95% of runs are faster, so it describes the "slow but normal" case. Both are more robust than the mean, which a few outliers (e.g. a garbage-collection pause) can pull up.
+
+## Warm-up / cold vs warm
+The first executions of a query are slower: data has to be read into memory (cache), the query plan has to be compiled, and the JVM (Neo4j) still has to optimise its code. Warm-up runs are executed and thrown away before measuring the "warm" state. A "cold" measurement is the first execution after a restart of the database containers.
+
+## Query planner / cardinality estimate
+Before running SQL, PostgreSQL's planner chooses how to execute it (which index, which join type), based on estimated row counts. A wrong estimate leads to a bad plan. In Phase 6 the planner guessed about 50,000 rows for a recursive CTE that produced 41, chose a full table scan, and was 2.6–4.6× slower than necessary (measured). Rewriting the query fixed it.
+
+## Index-only scan
+PostgreSQL answers a query from the index alone, without reading the table rows, because all needed columns are in the index. Our covering index `(skill_uri, occupation_uri)` makes the co-occurrence lookups index-only. `VACUUM` keeps the visibility map up to date, which index-only scans need.
+
+## Index-free adjacency
+The storage principle of a native graph database: each node stores direct references to its relationships, so following a relationship costs the same regardless of the total graph size. A relational database instead looks up neighbours through an index (O(log n) per step). Our benchmark shows that this advantage does not automatically win at this data size.

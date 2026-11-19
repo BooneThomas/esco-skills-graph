@@ -72,11 +72,14 @@
 - [x] ADR-008 (proximity tiers and batching)
 - [x] Manual test against Docker API (curl) + timing of the largest occupation
 
-## Phase 6: PostgreSQL Benchmark
-- [ ] Create `scripts/import_postgres.py`
-- [ ] Create `scripts/run_benchmark.py`
-- [ ] Run benchmark
-- [ ] Write `docs/BENCHMARK.md` with analysis
+## Phase 6: PostgreSQL Benchmark ✅
+- [x] Create `scripts/import_postgres.py` (same loaders as Neo4j; counts verified vs CSV and Neo4j)
+- [x] Create `scripts/benchmark_queries.py` (API Cypher + equivalent SQL) and `scripts/run_benchmark.py`
+- [x] Harness test (`--quick`)
+- [x] Run benchmark (warm + 3 cold rounds) + warm repeat run for reproducibility
+- [x] Write `docs/BENCHMARK.md` with analysis
+- [x] ADR-009 (method, results, when to choose which)
+- [ ] Consider in Phase 7: `session.run` instead of `execute_query` (~1.8 ms less fixed cost per query); pin the Neo4j image version
 
 ## Phase 7: Backend Hardening
 - [ ] Review and improve error handling

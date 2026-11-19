@@ -727,15 +727,14 @@ Provide honest, reproducible evidence for the question: "When does a graph datab
 
 ### Queries
 
-The benchmark runs the **Related Skills** query at varying depths:
+Chosen by the student at the start of Phase 6 (ADR-009):
 
 | Query | Description | Neo4j (Cypher) | PostgreSQL (SQL) |
 |-------|-------------|----------------|------------------|
-| `related_skills_depth_1` | Related skills, 1 hop | `MATCH (s)-[:RELATED_TO*1..1]-(r) ...` | Recursive CTE with `max_depth = 1` |
-| `related_skills_depth_2` | Related skills, 2 hops | `MATCH (s)-[:RELATED_TO*1..2]-(r) ...` | Recursive CTE with `max_depth = 2` |
-| `related_skills_depth_3` | Related skills, 3 hops | `MATCH (s)-[:RELATED_TO*1..3]-(r) ...` | Recursive CTE with `max_depth = 3` |
-| `related_skills_depth_4` | Related skills, 4 hops | `MATCH (s)-[:RELATED_TO*1..4]-(r) ...` | Recursive CTE with `max_depth = 4` |
-| `skill_gap` | Skill gap for one occupation | `MATCH ... WHERE ... NOT IN ...` | `LEFT JOIN ... WHERE ... IS NULL` |
+| `cooccurrence` (main) | Skills sharing occupations, Jaccard ≥ 0.2, shared ≥ 2 (ADR-004) | API's `COOCCURRENCE_QUERY` | CTEs: start occupations → pairs (GROUP BY) → Jaccard |
+| `related_depth_1..4` (secondary) | ESCO RELATED_TO traversal, both directions | API's `ESCO_RELATED_QUERY` (`*1..N`) | Recursive CTE over both edge directions |
+
+The skill-gap query from the first version of this plan is not benchmarked: it is a 1-hop lookup, not a traversal. All SQL is in `scripts/benchmark_queries.py`; identical results are verified before measuring.
 
 ### PostgreSQL Schema (Benchmark Only)
 
@@ -765,17 +764,19 @@ CREATE TABLE occupation_skill_relations (
 CREATE TABLE skill_skill_relations (
     source_skill_uri TEXT REFERENCES skills(uri),
     target_skill_uri TEXT REFERENCES skills(uri),
+    relation_type TEXT NOT NULL,
     PRIMARY KEY (source_skill_uri, target_skill_uri)
 );
 
--- Indexes to ensure fair comparison
-CREATE INDEX idx_osr_occupation ON occupation_skill_relations(occupation_uri);
-CREATE INDEX idx_osr_skill ON occupation_skill_relations(skill_uri);
-CREATE INDEX idx_ssr_source ON skill_skill_relations(source_skill_uri);
-CREATE INDEX idx_ssr_target ON skill_skill_relations(target_skill_uri);
+-- Indexes to ensure fair comparison (as implemented in Phase 6). The primary keys
+-- already index occupation -> skill and source -> target; the covering reverse
+-- indexes allow index-only scans in the other direction.
+CREATE INDEX idx_osr_skill_occupation ON occupation_skill_relations (skill_uri, occupation_uri);
+CREATE INDEX idx_ssr_target_source ON skill_skill_relations (target_skill_uri, source_skill_uri);
+-- followed by VACUUM ANALYZE
 ```
 
-### PostgreSQL Recursive CTE (Example: Related Skills at Depth N)
+### PostgreSQL Recursive CTE (first sketch — the implemented, faster version is in `scripts/benchmark_queries.py`, see BENCHMARK.md section 5)
 
 ```sql
 WITH RECURSIVE related AS (
@@ -813,12 +814,12 @@ LIMIT :limit;
 ### Fairness Rules
 
 1. **Same data.** Both databases contain exactly the same nodes and relationships, imported from the same CSV files.
-2. **Same hardware.** Both run as Docker containers on the same machine with comparable resource limits (set via Docker Compose `mem_limit`).
+2. **Same hardware.** Both run as Docker containers on the same machine. No `mem_limit` was set (Phase 6): both datasets fit in memory with default settings; the configuration is recorded in the results.
 3. **Indexes on both sides.** Neo4j has uniqueness constraints (which create indexes) on `uri`. PostgreSQL has primary keys and explicit indexes on foreign key columns.
 4. **Warm-up.** Before measuring, run each query 10 times to warm caches. Discard warm-up results.
 5. **Repetitions.** Each measured query runs 100 times. Report mean, median, P95, min, max.
-6. **Same starting nodes.** Use the same 10 randomly selected skill URIs as starting points for all depth levels and both databases.
-7. **Cold start option.** Optionally restart containers and run without warm-up to measure cold-start performance.
+6. **Same starting nodes.** 3 skills per size stratum (fixed seed 42), the same for both databases and all depths (Phase 6: stratified instead of 10 random, because cost depends on skill size).
+7. **Cold start.** 3 rounds: restart both containers, time the first execution of every case (done in Phase 6).
 8. **Client-side measurement.** Measure wall-clock time from the Python driver's perspective (including network to container), not database-internal execution time. This is more realistic.
 
 ### Expected Outcome (Hypothesis — Not Results)
@@ -827,6 +828,8 @@ LIMIT :limit;
 - At **depth 2–3**, Neo4j should become faster. Multi-hop traversal is native to graph databases; recursive CTEs add overhead per recursion level.
 - At **depth 4+**, Neo4j's advantage should be more pronounced, but absolute times increase for both.
 - The **skill gap query** (a set operation, not deep traversal) may favour PostgreSQL.
+
+> **Outcome (Phase 6):** the depth hypothesis did NOT hold on ESCO: PostgreSQL was 1.5–2× faster at every RELATED_TO depth (sparse graph); Neo4j won only co-occurrence for large skills (1.24×). See `docs/BENCHMARK.md` and ADR-009.
 
 > **Important:** These are hypotheses. If the actual results differ, report them honestly and explain why. A benchmark that shows SQL winning in some cases is more credible than one that always favours the predetermined conclusion.
 

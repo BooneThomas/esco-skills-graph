@@ -752,3 +752,105 @@ docker compose up -d --build api      # then POST /api/v1/learning-path in http:
 
 5. **What are the limitations of using graph proximity as a proxy for "learning difficulty"?**
    → Graph closeness says nothing about how hard a skill is, how long it takes to learn, or what has to be learned first. The ranking is a flat list, not a prerequisite order. It depends entirely on the ESCO data (sparse relations) and on the co-occurrence thresholds. Generic skills give no proximity at all: a profile of only generic skills gets "none" for everything. It is a heuristic for "where to start", not a curriculum.
+
+---
+
+## Phase 6 — PostgreSQL Benchmark
+
+### Decisions at the Start (explained to the student before building)
+- **Benchmarks:** the student's choice. Co-occurrence is the main benchmark, RELATED_TO depth 1–4 the secondary one. The skill-gap query from the plan is dropped (a 1-hop lookup, not a traversal).
+- **Starting skills:** stratified by size (3 per stratum, seed 42) instead of "10 random skills", because the cost depends on the skill's size.
+- **"Cold"** = the first execution after restarting both containers, in 3 rounds. It is not fully cold, because the OS cache of the Docker VM survives (see Limitations).
+- **No `mem_limit`:** the Docker infrastructure stays unchanged. Both datasets fit in memory; the configurations are recorded.
+- **Same queries:** the Cypher is imported unchanged from the API, so we measure what the application runs.
+
+### What Was Built
+- `scripts/import_postgres.py`:
+  - builds the 4 benchmark tables from the **same loader functions** as the Neo4j import;
+  - loads them with `COPY`, then creates the indexes and runs `VACUUM ANALYZE`;
+  - compares the counts with the CSVs and with Neo4j (exit 1 on a mismatch);
+  - is idempotent (`DROP` + `CREATE`).
+- `scripts/benchmark_queries.py`: the API's Cypher (imported) and the equivalent SQL.
+- `scripts/run_benchmark.py`: the harness. It selects the cases, checks correctness, measures warm and cold, computes the statistics and writes JSON/CSV. `--quick` is the harness test.
+- `benchmark/results/benchmark_results.json` (with all raw samples) and `.csv` (summary per stratum).
+- `docs/BENCHMARK.md` (full analysis) and `docs/decisions/ADR-009-benchmark-methodology.md`.
+- `PROJECT_PLAN.md` section 7: queries, schema/indexes, fairness rules and outcome updated to what was actually done.
+
+### How It Works
+1. **Import:** `table_rows()` calls `load_nodes()` / `load_relationships()` from `import_neo4j.py`, so PostgreSQL gets exactly the same cleaned rows. `COPY ... FROM STDIN (FORMAT csv)` streams them from an in-memory CSV buffer. Everything happens in one transaction; `VACUUM ANALYZE` runs afterwards, outside the transaction.
+2. **Case selection:**
+   - Occupations per skill and the RELATED_TO edges are read from PostgreSQL.
+   - The largest component is found with a depth-first search.
+   - `random.Random(42).sample` picks 3 skills per stratum from the sorted candidates.
+3. **Correctness check:** every case runs once on each database. The rows are normalised (floats rounded to 9 decimals) and compared as **ordered lists**. A mismatch, or a result that reaches the `LIMIT`, stops the script.
+4. **Warm:**
+   - 10 discarded runs per database;
+   - then 100 measured runs, alternating which database goes first, so slow drift on the laptop affects both equally;
+   - `time.perf_counter()` around "send the query + fetch all rows".
+5. **Cold:** `docker compose restart neo4j postgres`, then wait until both answer. The connections are opened and tested with `RETURN 1` / `SELECT 1` first, so connection set-up is not counted. Then every case is timed once. 3 rounds, with the order rotated per round.
+6. **Statistics:** median, p95 (`statistics.quantiles(..., n=100, method="inclusive")[94]`), min, max and mean, per skill and pooled per stratum.
+
+### Code Explained
+- **The fair SQL (the most important lesson of this phase).**
+  - The first SQL version ended with `JOIN skills s ON s.uri = w.uri`. PostgreSQL's planner cannot estimate the size of a recursive CTE: it guessed about 50,000 rows for 41 real ones. It therefore chose a sequential scan + hash join over all 13,939 skills, a fixed ~10 ms.
+  - Rewritten version: first `GROUP BY` in a subquery, then the label via a scalar subquery per result row (a primary-key lookup).
+  - Same rows. Measured on RELATED_TO: 2.5–5.2 ms instead of 11.5–13.8 ms (2.6–4.6× faster).
+  - The same rewrite for co-occurrence: equal for small skills, up to 33% faster for large skills.
+  - Without this check, the benchmark would have unfairly handicapped PostgreSQL.
+- **`edges AS NOT MATERIALIZED`.** By default PostgreSQL 12+ materialises a CTE that is referenced more than once into a temporary result without indexes. `NOT MATERIALIZED` inlines it, so the recursive join uses the primary key (source) and `idx_ssr_target_source` (target). `EXPLAIN ANALYZE` confirmed index-only scans.
+- **Covering indexes.** `(skill_uri, occupation_uri)` contains every column the co-occurrence lookups need, so PostgreSQL never has to read the table rows (index-only scan). `VACUUM` fills the visibility map that makes this possible.
+
+### Results (real; full tables in docs/BENCHMARK.md)
+- **Correctness:** 45/45 cases identical (9 co-occurrence + 9 skills × 4 depths).
+- **Warm medians (ms):**
+
+  | Benchmark | Stratum | Neo4j | PostgreSQL | Faster |
+  |---|---|---|---|---|
+  | co-occurrence | large | 18.92 | 23.51 | Neo4j, 1.24× |
+  | co-occurrence | medium | 8.68 | 6.81 | PostgreSQL |
+  | co-occurrence | small | 6.70 | 3.42 | PostgreSQL |
+  | RELATED_TO depth 1–4 | all strata | 5.02–9.00 | 2.75–5.55 | PostgreSQL, ratio 0.51–0.67 |
+
+- **Warm p95, co-occurrence large:** Neo4j 28.42 ms, PostgreSQL 36.82 ms.
+- **Cold:**
+  - Neo4j's first query after a restart took 0.2–1.7 s; later first executions took a few hundred ms per new query text.
+  - PostgreSQL's cold medians were 2.95–45.59 ms.
+- **Fixed cost of an empty query (median):** Neo4j `execute_query` 4.45 ms, `session.run` 2.68 ms, PostgreSQL 1.12 ms.
+- **Repeat run (warm):** medians within about ±20%; same winner in 15/15 comparisons; co-occurrence/large ratio 1.21.
+- **Hypothesis from the plan** ("Neo4j faster from depth 2–3"): **not confirmed.** ESCO's RELATED_TO graph is sparse (at most 85 rows at depth 4); the gap is mostly the fixed per-query cost.
+
+### Conclusions (see ADR-009)
+- **PostgreSQL** is better for shallow, sparse and small queries, and for cold starts.
+- **Neo4j** is better where the graph work grows with the neighbourhood: co-occurrence for large skills. It also needs much shorter queries (11 vs 29 lines) with no planner trap.
+- **For this project at this size,** both are fast enough (< 25 ms median warm). The choice of Neo4j rests on expressiveness and the co-occurrence workload, not on general speed.
+
+### Problems Met and Solutions
+- **The first SQL was unfairly slow** (planner misestimate on the recursive CTE). It was rewritten, verified identical, and documented (see Code Explained).
+- **`Select-Object -First 2` in PowerShell** closed the pipe and gave exit code −1 during a check run. This was not a benchmark error; the correctness line had already printed.
+- **Duration estimate:** the full run took a few minutes, not the 10–15 minutes first estimated. The docstring and README were corrected.
+
+### How to Run / Test
+```bash
+docker compose up -d neo4j postgres
+python scripts/import_postgres.py         # counts: [OK] x4, ~15 s
+python scripts/run_benchmark.py --quick   # harness test: 15 cases, 2 warm-ups + 5 runs, no cold
+python scripts/run_benchmark.py           # full run -> benchmark/results/
+ruff check --config backend/pyproject.toml scripts/
+```
+
+### Student Check — 5 Questions
+
+1. **What is a recursive CTE and how does it simulate graph traversal in SQL?**
+   → A CTE that refers to itself: `WITH RECURSIVE walk AS (base UNION recursive)`. The base part gives the direct neighbours of the start skill (depth 1). The recursive part joins the previous level with the edge table again (depth + 1), until `depth < N` stops it. `UNION` removes duplicate (skill, depth) rows; at the end, `min(depth)` per skill gives the shortest distance. Each level is one extra join; a graph database instead follows stored relationship pointers.
+
+2. **Why do we warm up the database before measuring, and what did the cold measurement show?**
+   → The first runs pay one-off costs: data has to be read into the cache, the query plan has to be compiled, and the JVM still has to optimise its code. Warm-up runs remove those costs, so we measure the steady state. The cold measurement shows that cost separately: Neo4j's first query after a restart took 0.2–1.7 s, while PostgreSQL stayed under 46 ms (median). That matters for, e.g., serverless deployments.
+
+3. **At what depth did Neo4j become faster than PostgreSQL in your results? Why?**
+   → At none. PostgreSQL was 1.5–2× faster at every RELATED_TO depth from 1 to 4. The ESCO RELATED_TO graph is sparse (at most 85 results at depth 4), so the recursive CTE stays small. The gap is mostly the fixed cost per query: 4.45 ms for Neo4j's `execute_query` against 1.12 ms for PostgreSQL. Neo4j did win the heavy co-occurrence query for large skills (1.24×), where the work grows with the neighbourhood.
+
+4. **What are the limitations of this benchmark? What would make it more rigorous?**
+   → One laptop with Docker Desktop on Windows, one client without concurrency, 9 skills per benchmark, a small dataset, default configurations, TEXT keys in PostgreSQL, and a "cold" that keeps the OS cache. It would be more rigorous with dedicated hardware, concurrent clients, tuned configurations, integer keys, more skills, larger or denser graphs, and server-side timings next to client-side ones.
+
+5. **In what scenario would you choose PostgreSQL over Neo4j for a graph-like workload?**
+   → When the traversals are shallow or the graph is sparse (as with ESCO's RELATED_TO, where PostgreSQL was faster at every depth), when many small latency-sensitive queries dominate, when cold starts matter, or when the data already lives in PostgreSQL and one database is simpler to operate. Neo4j pays off when the work per query grows with the neighbourhood, or when path queries become hard to write and plan in SQL.
