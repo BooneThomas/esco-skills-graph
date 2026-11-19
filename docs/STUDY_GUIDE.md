@@ -2,7 +2,7 @@
 
 > Alles hieronder komt uit de repo: code, ADR-001 t/m ADR-011, `docs/BUILD_LOG.md`, `docs/BENCHMARK.md`.
 > Waar iets **niet** uit de repo te halen is, staat **[NIET IN DE REPO]**. Bereid dat zelf voor of zeg het eerlijk.
-> Stand: backend fases 1–7 klaar, CI groen. Frontend: Graph Explorer (Phase 8) en Skill Gap & Learning Path (Phase 9) gebouwd. Benchmarkresultaten in de frontend (Phase 10) volgen nog.
+> Stand: backend fases 1–7 klaar, CI groen. Frontend met drie tabs: Graph Explorer (Phase 8), Skill Gap & Learning Path (Phase 9) en Benchmark Results (Phase 10).
 
 ---
 
@@ -22,14 +22,15 @@ Ik heb de Europese ESCO-dataset, met 3.039 beroepen en 13.939 skills, in een gra
   - leerpad (eerst essential; daarbinnen eerst wat via ESCO ≤ 2 hops dicht bij je kennis ligt, dan co-occurrence, dan de rest);
   - een graph-neighbourhood voor de latere frontend.
 - **Benchmark.** Neo4j tegenover PostgreSQL op dezelfde data, met gecontroleerd identieke resultaten. PostgreSQL wint de dunne RELATED_TO-traversals; Neo4j wint co-occurrence voor grote skills. Mijn conclusie is dus niet "graph is altijd sneller", maar: Neo4j wint waar het werk groeit met de buurt van een knoop, en de queries zijn veel korter en minder fragiel.
-- **Frontend.** Een kleine React-app met twee tabs:
+- **Frontend.** Een kleine React-app met drie tabs:
   - Graph Explorer: een skill zoeken, de graaf eromheen zien met Cytoscape.js, klikken om te hercentreren, en verwante skills per bron;
-  - Skill Gap & Learning Path: een beroep kiezen en je skills toevoegen, dan zie je wat ontbreekt en in welke volgorde je het best leert.
+  - Skill Gap & Learning Path: een beroep kiezen en je skills toevoegen, dan zie je wat ontbreekt en in welke volgorde je het best leert;
+  - Benchmark Results: de metingen, rechtstreeks uit de resultaatbestanden, met de conclusie en de beperkingen.
 - **Kwaliteit.**
   - 139 backendtests in vier lagen, waaronder end-to-end tests op een kleine testgraaf die ook in CI draaien;
   - 97% coverage;
-  - 22 frontend-unittests;
-  - elke keuze vastgelegd in een ADR (14 in totaal).
+  - 31 frontend-unittests;
+  - elke keuze vastgelegd in een ADR (15 in totaal).
 
 ---
 
@@ -57,6 +58,7 @@ JSON via http://localhost:8000/api/v1/...  (Swagger op /docs)
 React-frontend (http://localhost:3000)
    tab Graph Explorer:   SearchBox → GraphExplorer (Cytoscape.js) + RelatedSkills
    tab Skill Gap:        SkillGapTab → SkillGapResult + LearningPathResult (POST /skill-gap, /learning-path)
+   tab Benchmark:        BenchmarkResults ← benchmark/results/*.json|csv, mee ingebouwd bij `npm run build` (geen API-call)
    ▲
 Eindgebruiker in de browser
 
@@ -89,6 +91,7 @@ Apart: PostgreSQL 16 met dezelfde data, alleen voor de benchmark (scripts/import
 | 012 Cytoscape.js | Een graaf van ≤ 100 knopen tonen en erop klikken | Cytoscape.js rechtstreeks (React-ref), layout `circle` → `cose` | `react-cytoscapejs`-wrapper (extra laag, loopt achter), react-force-graph (simulatie), D3 (te laag niveau), vis-network | Duizenden knopen → WebGL (bijv. Sigma.js). |
 | 013 React/Vite/TS | Een kleine, uitlegbare frontend | React 18.3.1, Vite 6.4.6, TypeScript strict, ESLint 9 + Prettier, Vitest; versies exact; geen router en geen lege tabs | `npm create vite` (nieuwste versies met `^`), React 19 / Vite 7+ (Vite 7+ vraagt Node ≥ 20.19), Vue/Svelte, gewone JS | Team of meer schermen → router, TanStack Query, componenttests. |
 | 014 Frontend-state | Tabs, state en fouten voor de tab Skill Gap | Tabs met gewone state; de tab Skill Gap blijft gemount (verborgen); één generieke `SearchBox`; per call één toestand (idle/loading/success/error); invoer wijzigen wist de resultaten; één `describeError` voor 0/404/422/5xx | react-router, alles unmounten (invoer kwijt), alles gemount laten (Cytoscape in 0×0), losse booleans | Meer schermen of deep links → router + TanStack Query, componenttests. |
+| 015 Results-tab | De benchmark tonen zonder backendwijziging en zonder ingetypte cijfers | De resultaatbestanden bij de build importeren (alleen `metadata` en `summary`; de ruwe metingen blijven buiten de bundle); tabellen + CSS-balken; conclusie en beperkingen erbij | Nieuw endpoint `/benchmark/results` (backendwijziging), cijfers overtypen, Recharts (extra dependency), secties Decisions/Test Results | Regelmatige of meerdere runs → opslaan in een database, een API-endpoint en grafieken over tijd. |
 
 ---
 
@@ -148,6 +151,12 @@ Apart: PostgreSQL 16 met dezelfde data, alleen voor de benchmark (scripts/import
 **Hoe beheer je de state in de tab Skill Gap?**
 > Eén component, `SkillGapTab`, houdt alles bij: het beroep, de lijst "my skills", en per API-call één toestand: idle, loading, success of error. Dat is in TypeScript een discriminated union, dus "laden en mislukt tegelijk" kan niet. De lijst pas ik aan met pure functies die een nieuwe array teruggeven, zodat React de wijziging ziet. Wijzig je de invoer, dan verdwijnen de resultaten, en een teller zorgt dat een laat antwoord op een oude vraag genegeerd wordt.
 
+**Waarom haalt de tab Benchmark Results zijn cijfers niet uit de API?**
+> De resultaten veranderen niet terwijl de app draait. Daarom importeer ik de resultaatbestanden bij de build: dan is er geen backendwijziging nodig, en elk getal komt rechtstreeks uit `benchmark/results/`. Uit het JSON-bestand haal ik alleen `metadata` en `summary`, zodat Vite de grote lijst ruwe metingen weglaat (tree-shaking). De samenvattende zinnen ("Neo4j sneller in 1 van de 15") worden berekend door geteste functies. Het nadeel: na een nieuwe benchmarkrun moet de frontend opnieuw gebouwd worden.
+
+**Waarom toon je ook de beperkingen in de tab?**
+> Een tabel zonder context zou misleiden: wie alleen "PostgreSQL wint 14 van 15" ziet, vergeet dat het om één laptop, één client en een kleine, dunne graaf gaat. De tab toont daarom ook de conclusie uit ADR-009, de beperkingen, en hoeveel de tijden tussen twee sessies verschillen (PostgreSQL 52–66% van zijn eerdere tijd). Zo vergelijkt niemand een getal uit de ene sessie met een getal uit de andere.
+
 **Hoe toon je fouten in de frontend?**
 > Eén functie, `describeError`, zet elke fout om naar een titel, een uitleg en "retry ja/nee":
 > - 404: niet gevonden;
@@ -181,11 +190,12 @@ Apart: PostgreSQL 16 met dezelfde data, alleen voor de benchmark (scripts/import
 | `session.run` zonder automatische retry | "Bewuste afweging (ADR-011); de client krijgt een 503 en kan opnieuw proberen." |
 | Geen authenticatie, rate limiting of caching; CORS alleen voor localhost | "Bewust buiten scope; nodig vóór productie." |
 | Alleen Engels | "ADR-003: meertalig zou de RDF-download vragen." |
-| Nog geen benchmarkresultaten in de frontend (Phase 10) | "Bewust: eerst de twee hoofdschermen af; de cijfers staan in BENCHMARK.md." |
+| De tab Benchmark Results is statisch: na een nieuwe run moet de frontend opnieuw gebouwd worden | "Bewust: geen backendwijziging, en elk cijfer komt rechtstreeks uit de resultaatbestanden." |
+| Geen echte grafieken (Recharts), alleen tabellen met balken | "De exacte cijfers staan ernaast; een grafiekbibliotheek zou de bundle nog groter maken." |
 | Geen URL per tab; "my skills" alleen via zoeken toe te voegen, niet bewaard bij herladen | "Klein gehouden; een router en localStorage zouden de volgende stap zijn." |
 | Een 422 kan de UI zelf niet veroorzaken; de afhandeling is alleen unit-getest | "Elke URI komt uit een zoekresultaat; in Swagger toon ik de 422." |
 | Frontend: geen componenttests, alleen unittests (client, graafomzetting) | "De UI test ik manueel; met meer schermen zou ik Testing Library toevoegen." |
-| De JavaScript-bundle is 614 kB (geminificeerd), vooral door Cytoscape | "Bekend en aanvaardbaar voor een demo; code-splitting zou het verkleinen." |
+| De JavaScript-bundle is 640 kB (geminificeerd), vooral door Cytoscape | "Bekend en aanvaardbaar voor een demo; code-splitting zou het verkleinen." |
 | De knoopdetails tonen geen beschrijving; een beroep hercentreert niet | "Dat zit niet in het neighbourhood-endpoint, en ik heb de backend niet aangepast voor de frontend." |
 | PostgreSQL-image niet vastgezet | "De tag 16.16-alpine was een andere build dan de gemeten image." |
 | ESCO-datatests niet in CI | "Die data staat niet in git; in CI test ik met de testgraaf." |
@@ -240,8 +250,14 @@ Apart: PostgreSQL 16 met dezelfde data, alleen voor de benchmark (scripts/import
 
 **Tests**
 - Backend: 139 tests: 48 unit, 63 API, 12 testgraaf, 16 ESCO.
-- Frontend: 22 Vitest-tests (API-client 6, graafomzetting 5, fouten/profiel/opmaak 11); ESLint, Prettier en TypeScript zonder fouten.
-- Frontend-image: 74,4 MB; JavaScript-bundle 614 kB (geminificeerd).
+- Frontend: 31 Vitest-tests (API-client 6, graafomzetting 5, fouten/profiel/opmaak 11, benchmarkdata 9); ESLint, Prettier en TypeScript zonder fouten.
+- Frontend-image: 74,5 MB; JavaScript-bundle 640 kB (geminificeerd).
+
+**Wat de tab Benchmark Results berekent** (uit de bestanden van de Phase 6-run)
+- Warm: Neo4j sneller in 1 van de 15 vergelijkingen (co-occurrence groot, 1,24×), PostgreSQL in 14.
+- RELATED_TO: PostgreSQL 1,50–1,95× sneller.
+- Koud: PostgreSQL sneller in 15 van de 15.
+- In de A/B-sessie (Phase 7) had PostgreSQL maar 52–66% van zijn Phase 6-tijd nodig. Daarom vergelijk ik absolute tijden alleen binnen één sessie.
 - Coverage 97%; CI faalt onder 80%.
 - CI: 123 passed, 16 skipped (de ESCO-tests).
 
@@ -256,7 +272,8 @@ De hele demo loopt via de **frontend** op http://localhost:3000. **Swagger UI** 
 - De hele demo één keer doorlopen: zo is Neo4j warm (de eerste query na een herstart kost ~0,7 s) en weet je zeker dat alles werkt.
 - **Wat getest is:**
   - stappen 1–9 heb jij in de browser getest (Phase 8);
-  - stappen 10–15 (de tab Skill Gap) zijn gebouwd, gelint en unit-getest, en de API-aanroepen zijn via nginx met curl gecontroleerd. **[NIET GETEST IN EEN BROWSER]** Doe dat zelf vóór het gesprek.
+  - stappen 10–15 (de tab Skill Gap) heb jij in de browser getest (Phase 9);
+  - stap 16 (de tab Benchmark Results) is gebouwd, gelint en unit-getest, en de bundle is gecontroleerd. **[NIET GETEST IN EEN BROWSER]** Doe dat zelf vóór het gesprek.
 
 URI's voor Swagger (deel B):
 - Python: `http://data.europa.eu/esco/skill/ccd0a1d9-afda-43d9-b901-96344886e14d`
@@ -289,14 +306,20 @@ URI's voor Swagger (deel B):
 | 14 | Verwijder Python (×) | Beide resultaten verdwijnen | "Een resultaat hoort bij zijn invoer; een oud antwoord wordt genegeerd." |
 | 15 | (foutdemo) Terminal: `docker compose stop neo4j`, klik "Analyse"; daarna `docker compose start neo4j`, wacht ~15 s, klik "Try again" | Eerst een rood vak "Database unavailable" met "Try again", daarna weer het resultaat | "De API zet het verbindingsprobleem om in een 503; de UI toont het netjes en laat opnieuw proberen." |
 
+*Tab "Benchmark Results"*
+
+| # | Actie | Verwacht (uit de resultaatbestanden) | Wat ik zeg |
+|---|---|---|---|
+| 16 | Open de tab "Benchmark Results" en scroll van boven naar onder | "Key results": Neo4j sneller in 1, PostgreSQL in 14 (warm, 15 vergelijkingen). De warme tabel: co-occurrence groot "Neo4j 1.24× faster". Koud: PostgreSQL overal. A/B-tabel met de opmerking "PostgreSQL took 52–66% of its Phase 6 time". Onderaan de beperkingen | "Elk cijfer komt uit de bestanden in `benchmark/results/`, niets is ingetypt. Ik toon bewust ook de beperkingen en het verschil tussen sessies; zo is de tab niet misleidend." |
+
 **Deel B — Swagger (http://localhost:8000/docs), kort**
 
 | # | Endpoint en invoer | Verwacht (gemeten) | Wat ik zeg |
 |---|---|---|---|
-| 16 | `GET /skills/{Python}/related?depth=9` | 422 met `"field": "query.depth"` | "In de UI kan dit niet, want elke URI komt uit een zoekresultaat. De frontend toont zo'n fout als 'Invalid input' met het veld (unit-getest)." |
-| 17 | `POST /skill-gap` met `{"occupationUri": "http://data.europa.eu/esco/occupation/does-not-exist"}` | 404 "Occupation with URI … not found" | "Een geldig formaat dat niet bestaat geeft 404; een fout formaat geeft 422." |
+| 17 | `GET /skills/{Python}/related?depth=9` | 422 met `"field": "query.depth"` | "In de UI kan dit niet, want elke URI komt uit een zoekresultaat. De frontend toont zo'n fout als 'Invalid input' met het veld (unit-getest)." |
+| 18 | `POST /skill-gap` met `{"occupationUri": "http://data.europa.eu/esco/occupation/does-not-exist"}` | 404 "Occupation with URI … not found" | "Een geldig formaat dat niet bestaat geeft 404; een fout formaat geeft 422." |
 
-**Afsluiter:** toon `docs/BENCHMARK.md` sectie 4 en zeg in één zin: "Neo4j wint alleen waar het werk groeit; op de dunne traversals wint PostgreSQL. Zo heb ik het ook opgeschreven."
+**Afsluiter:** blijf op de tab Benchmark Results (stap 16) en zeg in één zin: "Neo4j wint alleen waar het werk groeit; op de dunne traversals wint PostgreSQL. Zo heb ik het ook opgeschreven." Voor wie meer detail wil: `docs/BENCHMARK.md`.
 
 ---
 
@@ -315,4 +338,4 @@ URI's voor Swagger (deel B):
 
 ## Niet onderbouwd door de repo: zelf voorbereiden
 - Wat TechWolf precies doet en hoe het dit soort data gebruikt.
-- Of de tab Skill Gap in de browser werkt (demostappen 10–15): alleen met curl en unittests gecontroleerd. Swagger UI is ook nooit in een browser getest.
+- Of de tab Benchmark Results in de browser goed leesbaar is (demostap 16): alleen de build en de unittests zijn gecontroleerd. Swagger UI (stappen 17–18) is ook nooit in een browser getest.

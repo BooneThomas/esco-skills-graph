@@ -1224,3 +1224,105 @@ cd frontend && npm run lint && npm run format:check && npm run typecheck && npm 
    - component tests and an accessibility check.
 
    All of it fits within the current API.
+
+---
+
+## Phase 10 — Frontend: Benchmark Results Tab
+
+### Decisions at the Start (told to the student before building; ADR-015)
+- **No `GET /api/v1/benchmark/results` endpoint** (plan 5.7, never built). The committed result files are imported **at build time**, so there is no backend change and no number typed by hand.
+- **No Recharts:** tables with the exact numbers plus CSS bars. No new dependency.
+- **No "Decisions" and "Test Results" sections:** the student asked for the benchmark only, and test counts are not in any result file.
+- **The tab shows the conclusion and the limitations** (ADR-009, BENCHMARK.md §7) and computes the drift between sessions (§9).
+- **Docker:** the frontend build context becomes the repository root, with a root `.dockerignore` allow-list.
+
+### What Was Built
+- **`src/lib/benchmark.ts`** (pure functions, tested):
+  - `parseCsv`;
+  - `compare` (pairs the Neo4j and PostgreSQL rows per query, stratum and mode, sorted; ratio = PostgreSQL median / Neo4j median);
+  - `winnerOf` (within 5% = "equal");
+  - `countWinners`, `range`, `queryLabel`, `describeRatio`.
+- **`src/lib/benchmark.test.ts`:** 9 tests on a small made-up CSV in the real format.
+- **`src/data/benchmarkData.ts`:** imports `metadata` and `summary` from `benchmark_results.json` (named imports) and the two A/B CSVs (`?raw`).
+- **`src/vite-env.d.ts`:** Vite's types for `?raw` imports.
+- **`src/components/BenchmarkResults.tsx`:**
+  1. what was measured (from `metadata`);
+  2. key results (computed) and the ADR-009 conclusion;
+  3. a warm table with bars;
+  4. a cold table with its small-n warning;
+  5. the A/B table with the computed session drift;
+  6. the limitations.
+- **`App.tsx`:** a third tab, "Benchmark Results".
+- **Styling:** table and bar styles in `styles.css`.
+- **`vite.config.ts`:** `server.fs.allow: ['..']`, so the dev server may read `../benchmark/results/`.
+- **Docker:**
+  - `docker-compose.yml`: frontend `context: .`, `dockerfile: frontend/Dockerfile`;
+  - `frontend/Dockerfile`: `WORKDIR /repo/frontend`, and `COPY benchmark/results/` to `/repo/benchmark/results/`;
+  - root `.dockerignore` (allow-list); `frontend/.dockerignore` removed.
+- **Docs:**
+  - ADR-015;
+  - PLAN (5.7 note, Phase 10 "as built", file structure);
+  - PROGRESS (Phase 9 browser test ticked), README, GLOSSARY (4 terms);
+  - STUDY_GUIDE (demo step 16, numbers, questions, weaknesses).
+
+### How It Works — From Result File to Table
+1. **Build.** During `npm run build` (or the dev server), Vite resolves `../../../benchmark/results/benchmark_results.json`.
+   - Because only `metadata` and `summary` are imported by name, the bundle contains just those two parts.
+   - The CSVs come in as plain text (`?raw`) and are parsed by `parseCsv` when the module loads.
+2. **Pairing.** `compare(rows, 'warm')` takes every Neo4j row, finds the PostgreSQL row with the same query, stratum and mode, and computes `ratio = postgres.median / neo4j.median`. It sorts co-occurrence first, then depth 1–4, and strata from small to large.
+3. **Rendering.** `BenchmarkResults` renders:
+   - the tables, with each bar's width = median / slowest median in that table;
+   - `describeRatio` text from the faster side ("PostgreSQL 1.96× faster");
+   - row colouring per winner;
+   - the computed summary lines.
+4. **Session drift.** For each A/B row, PostgreSQL's median is divided by its Phase 6 median for the same query and stratum. The range is shown, so the reader sees how much absolute times move between sessions.
+
+### Code Explained
+- **Named imports from JSON + tree-shaking:** `import { metadata, summary } from '...json'` makes every top-level key a separate export. The bundler drops the exports that nothing uses (`per_skill`, `skills`). Verified by building and searching the output: `samples_ms` occurs 0 times. The bundle grew only 25,909 bytes (613,848 → 639,757).
+- **The ratio is computed from the faster side for the text:** `0.51` reads as "PostgreSQL 1.96× faster", not "Neo4j 0.51×". Readers compare "how many times faster" more easily.
+- **The 5% "about equal" band:** a difference of a few percent is within the noise between runs (BENCHMARK.md: repeat runs within about ±20%). Without the band, 1.02 would be presented as a "win".
+- **The build context and `.dockerignore`:** `COPY` can only take files from inside the build context, and the import goes outside `frontend/`, so the context had to become the repository root. Without an allow-list, Docker would send the ESCO CSVs (~50 MB), `node_modules` and `.git` to the builder on every build.
+- **Why the conclusion sentence is written text:** the computed lines above it ("Neo4j faster in 1, PostgreSQL in 14") would visibly contradict it if a future run changed the picture.
+
+### Results (real)
+- **Frontend checks:** lint, Prettier and typecheck give 0 errors; Vitest passes 31/31 (22 + 9 new); the build succeeds.
+- **Size:** the JavaScript bundle is 639,757 bytes (minified) and the CSS 3,617 bytes. `samples_ms` does not occur in the bundle.
+- **Docker:** the image builds with the repository root as context and is 74.5 MB. The served bundle contains the benchmark data (`related_depth_4` present, `samples_ms` absent).
+- **Dev server:** the three `/@fs/.../benchmark/results/...` imports return HTTP 200 with `fs.allow: ['..']`.
+- **Values the tab computes** (checked with a temporary test that printed them, then deleted):
+  - warm, 15 comparisons: Neo4j 1 (co-occurrence large, 1.24×), PostgreSQL 14, equal 0;
+  - RELATED_TO: PostgreSQL / Neo4j factor 1.50–1.95;
+  - cold, 15 comparisons: PostgreSQL 15 (n = 9 per row);
+  - A/B run 2 (`session.run`): Neo4j 1, PostgreSQL 11, equal 3;
+  - session drift: in the A/B session, PostgreSQL took 52–66% of its Phase 6 time.
+
+  These match BENCHMARK.md and ADR-009/011.
+- **Not verified:** how the tab looks in a browser. This is a task for the student (STUDY_GUIDE §7, step 16).
+
+### Problems Met and Solutions
+- **The first attempt to print the computed values** from a temporary test showed nothing, because Vitest hides `console.log` from a passing test in this output mode. Fixed by letting the temporary test fail with the values in its error message; the file was deleted afterwards.
+- **The ADR rows of the study guide table** were first inserted in the wrong order (015 before 013); they were reordered by the script.
+
+### How to Run / Test
+```bash
+docker compose up -d --build frontend   # http://localhost:3000 -> tab "Benchmark Results"
+cd frontend && npm run lint && npm run format:check && npm run typecheck && npm test && npm run build
+# after a new benchmark run (scripts/run_benchmark.py): rebuild the frontend to show the new numbers
+```
+
+### Student Check — 5 Questions
+
+1. **How does the Results tab get its data, and why not through the API?**
+   → At build time: `src/data/benchmarkData.ts` imports `metadata` and `summary` from `benchmark/results/benchmark_results.json`, plus the two A/B CSVs as text. Vite bundles them into the JavaScript. The results do not change while the app runs, so an endpoint would only add a backend change and Docker work. The cost is that a new benchmark run requires rebuilding the frontend (ADR-015).
+
+2. **What do the benchmark tables show, and what is the key takeaway?**
+   → Warm medians and p95 per query and skill size, for Neo4j and PostgreSQL, plus the cold first-query times and the Phase 7 A/B runs. Takeaway: Neo4j is faster in 1 of 15 warm comparisons, co-occurrence for large skills (1.24×), where the work grows with the neighbourhood. PostgreSQL is faster on the sparse RELATED_TO traversals (1.50–1.95×) and on every cold first query. At this size both are fast enough; Neo4j was chosen for expressiveness, not raw speed.
+
+3. **Why show raw numbers and limitations alongside the bars?**
+   → Bars show the proportion, but not how big the difference is in milliseconds, nor how stable it is (p95). The numbers make the tab checkable against BENCHMARK.md. The limitations and the session drift (PostgreSQL took 52–66% of its earlier time in another session) prevent wrong conclusions, such as comparing numbers from different sessions or generalising from one laptop and a sparse graph.
+
+4. **What is an Architecture Decision Record (ADR), and why is it useful?**
+   → A short document per non-trivial decision: context, options considered, decision, consequences, and "when I would choose differently". It records *why* something was done at the moment it was decided. Later readers (and the student in an interview) do not have to guess, and wrong assumptions can be corrected openly, as ADR-001 was after the benchmark. This project has 15.
+
+5. **If you had to add a new measurement (e.g. memory usage), how would you add it to the tab?**
+   → First measure it in `scripts/run_benchmark.py` and write it to the result files (e.g. an extra column `memory_mb` in the summary). Then add the field to `BenchRow` and `parseCsv`, add a column or a bar per row in `BenchmarkResults`, and add a test in `benchmark.test.ts`. Finally rebuild the frontend. Nothing is typed by hand, so the numbers stay traceable to the run that produced them.

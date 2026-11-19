@@ -554,6 +554,8 @@ Co-occurrence is not included: it is not a stored edge, and it has its own endpo
 
 #### 5.7 `GET /api/v1/benchmark/results`
 
+> **Not built (Phase 10, ADR-015):** the Results tab imports `benchmark/results/` at build time instead; no backend endpoint.
+
 Returns stored benchmark results.
 
 **Response 200:**
@@ -926,7 +928,7 @@ esco-skills-graph/
 │   │   │   └── client.ts             # API client (fetch wrapper)
 │   │   ├── components/
 │   │   │   ├── GraphExplorer.tsx      # Cytoscape.js graph view
-│   │   │   ├── BenchmarkResults.tsx  # Recharts benchmark charts
+│   │   │   ├── BenchmarkResults.tsx  # Results tab: tables + CSS bars from benchmark/results (Phase 10)
 │   │   │   ├── RelatedSkills.tsx     # Related skills list (esco / cooccurrence / both) — Phase 8
 │   │   │   ├── SearchBox.tsx         # Generic autocomplete (skills, occupations) — Phase 9
 │   │   │   ├── SkillGapTab.tsx       # Phase 9 tab: inputs, request state, both results
@@ -937,7 +939,10 @@ esco-skills-graph/
 │   │   │   ├── graphElements.ts      # API neighbourhood -> Cytoscape elements (pure, tested)
 │   │   │   ├── errors.ts             # describeError(): status -> user text (tested)
 │   │   │   ├── format.ts             # percentages, proximity text (tested)
-│   │   │   └── profile.ts            # add/remove "my skills" (tested)
+│   │   │   ├── profile.ts            # add/remove "my skills" (tested)
+│   │   │   └── benchmark.ts          # parse/compare benchmark rows (tested) — Phase 10
+│   │   ├── data/
+│   │   │   └── benchmarkData.ts      # imports benchmark/results/ at build time — Phase 10
 │   │   ├── types/
 │   │   │   └── index.ts             # TypeScript interfaces matching API
 │   │   └── hooks/
@@ -1586,7 +1591,7 @@ esco-skills-graph/
 
 **Goal:** A Results tab showing benchmark charts, test summary, and a summary of key technical decisions.
 
-**Tasks:**
+> **As built (Phase 10, ADR-015):** one tab "Benchmark Results" with ONLY the benchmark (student's request). Data: `benchmark_results.json` (`metadata` + `summary`, named imports; the raw samples stay out of the bundle) and the two Phase 7 A/B CSVs, imported at build time — no `GET /benchmark/results` endpoint, no number typed by hand. Plain tables + CSS bars instead of Recharts (no new dependency). Sections: what was measured, computed key results + ADR-009 conclusion, warm table with bars, cold table, Phase 7 A/B table with the computed session drift ("absolute times differ per session"), limitations. No "Decisions" / "Test Results" sections (test counts are in no result file). Frontend Docker build context = repository root (root `.dockerignore` allow-list).
 
 - [ ] Create `BenchmarkResults` component:
   - Fetch data from `GET /api/v1/benchmark/results`

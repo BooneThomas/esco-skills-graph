@@ -123,7 +123,7 @@
 - [x] Update CI with frontend job (lint, Prettier, typecheck, tests, build)
 - [x] ADR-012, ADR-013; STUDY_GUIDE demo updated for the frontend
 
-## Phase 9: Frontend — Skill Gap & Learning Path Tab ✅ (browser check by student pending)
+## Phase 9: Frontend — Skill Gap & Learning Path Tab ✅ (demo steps 10–15 tested in the browser by the student)
 - [x] Create tab layout (moved from Phase 8; plain state, no router; gap tab kept mounted)
 - [x] Create `SkillGap` component(s): `SkillGapTab` (inputs + state) and `SkillGapResult`
 - [x] Create `LearningPath` component: `LearningPathResult` (rank, proximity, closest skill, reason)
@@ -131,14 +131,20 @@
 - [x] Handle loading, error, and empty states (`describeError` + `ErrorMessage`, retry for 0/5xx)
 - [x] Unit tests for the helpers (22 frontend tests in total)
 - [x] Checked with curl via nginx: gap, path, 404, 422, 503 (Neo4j stopped), 504 (API stopped)
-- [ ] Test manually IN A BROWSER: full demo (STUDY_GUIDE §7), incl. 503 with Neo4j stopped — **student**
+- [x] Test manually IN A BROWSER: full demo (STUDY_GUIDE §7), incl. 503 with Neo4j stopped — done by the student
 - [x] ADR-014; STUDY_GUIDE: full demo via the frontend
 
-## Phase 10: Frontend — Results Tab
-- [ ] Create `BenchmarkResults` component with Recharts
-- [ ] Create Decisions section
-- [ ] Create Test Results section
-- [ ] Style the tab
+## Phase 10: Frontend — Results Tab ✅ (browser check by student pending)
+- [x] Create `BenchmarkResults` component — tables + CSS bars, no Recharts (ADR-015)
+- [x] Data from the committed result files at build time (no endpoint, no hand-typed numbers)
+- [x] Show conclusion, limitations and "absolute times differ per session" (computed drift)
+- [ ] ~~Create Decisions section~~ — left out (student: benchmark only; ADRs are in docs/)
+- [ ] ~~Create Test Results section~~ — left out (test counts are not in a result file)
+- [x] Style the tab
+- [x] Tests: `benchmark.test.ts` (9); 31 frontend tests in total
+- [x] Docker: build context = repo root, root `.dockerignore`; dev server `fs.allow`
+- [ ] Test manually IN A BROWSER: Results tab (STUDY_GUIDE §7 step 16) — **student**
+- [x] ADR-015; STUDY_GUIDE updated
 
 ## Phase 11: Final Polish
 - [ ] Verify `docker compose up --build` works end-to-end

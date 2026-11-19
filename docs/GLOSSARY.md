@@ -287,3 +287,15 @@ A component with a type parameter, e.g. `SearchBox<T>`. It works for any item ty
 
 ## HTTP 502 / 504 (gateway errors)
 Errors from a proxy (nginx or the Vite dev server), not from the backend itself. 502 Bad Gateway or 504 Gateway Timeout mean the proxy could not get an answer from the API container. Measured in Phase 9: with the API container stopped, nginx answered 504.
+
+## Build-time data (static import)
+Data that is put into the app when it is built, not fetched while it runs. The Results tab imports `benchmark/results/*.json` and `*.csv` during `npm run build`, so the numbers are part of the JavaScript bundle. It needs no API call and cannot drift from the files, but a new benchmark run means rebuilding the frontend (ADR-015).
+
+## Tree-shaking
+The bundler removes code and data that nothing uses. Because the Results tab imports only `metadata` and `summary` from the benchmark JSON (named imports), Vite leaves the large `per_skill` raw samples out of the bundle. Verified: `samples_ms` does not occur in the built JavaScript.
+
+## Docker build context and .dockerignore
+The build context is the folder whose files Docker may copy into an image (`context:` in docker-compose.yml). The frontend's context became the repository root, because the build needs `benchmark/results/`. A `.dockerignore` file decides what is left out. Ours is an allow-list: ignore everything (`*`), then let in only `frontend/` and `benchmark/results/`. That keeps out the ESCO CSVs, `node_modules` and `.git`.
+
+## Ratio / speed factor (benchmark)
+Our ratio is the PostgreSQL median divided by the Neo4j median. Above 1, Neo4j is faster: 1.24 means PostgreSQL needs 24% more time. Below 1, PostgreSQL is faster: 0.51 means Neo4j needs about 1.96× as long. Within 5% of 1, the tab calls it "about equal" instead of declaring a winner on noise.

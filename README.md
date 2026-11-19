@@ -6,7 +6,7 @@ A small-scale skills intelligence system built on the [ESCO dataset](https://esc
 2. **Skill gap** — given a list of skills and a target occupation, which required skills are covered and which are missing?
 3. **Learning path** — of the missing skills, in what order should they be learned, based on graph proximity to skills already known?
 
-A benchmark compares Neo4j (Cypher) against PostgreSQL (recursive CTEs) for multi-hop traversal queries. A React frontend has two tabs: **Graph Explorer** (a bounded subgraph around a skill, plus its related skills) and **Skill Gap & Learning Path** (choose an occupation and your skills, see what is missing and in which order to learn it). Benchmark results in the frontend follow in Phase 10.
+A benchmark compares Neo4j (Cypher) against PostgreSQL (recursive CTEs) for multi-hop traversal queries. A React frontend has two tabs: **Graph Explorer** (a bounded subgraph around a skill, plus its related skills) and **Skill Gap & Learning Path** (choose an occupation and your skills, see what is missing and in which order to learn it). A third tab, **Benchmark Results**, shows the Neo4j vs PostgreSQL measurements straight from `benchmark/results/` (with the conclusion and limitations).
 
 > This service uses the ESCO classification of the European Commission.
 
@@ -106,7 +106,7 @@ Expected response:
 
 The interactive API docs are at **http://localhost:8000/docs**.
 
-The frontend is at **http://localhost:3000** (tabs: Graph Explorer, Skill Gap & Learning Path).
+The frontend is at **http://localhost:3000** (tabs: Graph Explorer, Skill Gap & Learning Path, Benchmark Results).
 
 After a code change, rebuild the container: `docker compose up -d --build api` (or `frontend`).
 
@@ -147,7 +147,7 @@ npm run dev              # http://localhost:5173 ; /api is proxied to http://loc
 npm run lint             # ESLint
 npm run format:check     # Prettier
 npm run typecheck        # TypeScript
-npm test                 # Vitest unit tests (API client, graph mapping, errors, formatting)
+npm test                 # Vitest unit tests (API client, graph mapping, errors, formatting, benchmark data)
 npm run build            # production build into dist/
 ```
 
@@ -166,6 +166,8 @@ python scripts/run_benchmark.py         # full run (a few minutes; restarts the 
 ```
 
 Results: `benchmark/results/benchmark_results.json` / `.csv`; analysis: [docs/BENCHMARK.md](docs/BENCHMARK.md).
+
+The frontend's Results tab reads these files **at build time** (ADR-015): after a new benchmark run, rebuild the frontend (`docker compose up -d --build frontend`) to show the new numbers. The frontend image is therefore built with the repository root as context; the root `.dockerignore` only lets `frontend/` and `benchmark/results/` in.
 
 ---
 
@@ -242,7 +244,7 @@ All variables are documented in [`.env.example`](.env.example). The defaults wor
 ```
 esco-skills-graph/
 ├── backend/           FastAPI backend (Python)
-├── frontend/          React + TypeScript + Cytoscape.js frontend (Graph Explorer, Skill Gap & Learning Path)
+├── frontend/          React + TypeScript + Cytoscape.js frontend (Graph Explorer, Skill Gap & Learning Path, Benchmark Results)
 ├── scripts/           Data import and benchmark scripts
 ├── benchmark/results/ Benchmark output files
 ├── data/              ESCO CSV files (gitignored — download separately)
