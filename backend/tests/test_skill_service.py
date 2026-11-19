@@ -1,8 +1,5 @@
 """
-Unit tests for app/services/skill_service.py, without a database.
-
-FakeDriver imitates the one driver method the service uses (execute_query): it
-records every query and returns prepared rows, chosen by a keyword in the query.
+Unit tests for app/services/skill_service.py, without a database (FakeDriver).
 """
 
 from typing import Any
@@ -11,33 +8,12 @@ import pytest
 
 from app.models.skill import RelatedSource
 from app.services import skill_service
-from app.services.skill_service import build_fulltext_query, merge_related
+from app.services.fulltext import build_fulltext_query
+from app.services.skill_service import merge_related
+from tests.fakes import FakeDriver
 
 START = {"uri": "u:start", "preferredLabel": "start", "skillType": "knowledge", "reuseLevel": None}
 GET_SKILL = "RETURN s.uri AS uri"  # text that only appears in GET_SKILL_QUERY
-
-
-class FakeRecord:
-    def __init__(self, row: dict[str, Any]) -> None:
-        self._row = row
-
-    def data(self) -> dict[str, Any]:
-        return self._row
-
-
-class FakeDriver:
-    """Returns rows per query type; `responses` maps a query keyword to rows."""
-
-    def __init__(self, responses: dict[str, list[dict[str, Any]]]) -> None:
-        self.responses = responses
-        self.calls: list[tuple[str, dict[str, Any]]] = []
-
-    def execute_query(self, query: str, params: dict[str, Any], **_: Any) -> tuple:
-        self.calls.append((query, params))
-        for keyword, rows in self.responses.items():
-            if keyword in query:
-                return [FakeRecord(r) for r in rows], None, None
-        return [], None, None
 
 
 def esco(uri: str, distance: int) -> dict[str, Any]:

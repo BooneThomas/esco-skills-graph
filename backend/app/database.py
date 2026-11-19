@@ -16,10 +16,23 @@ Note: GraphDatabase.driver() does not open a connection yet; the first query doe
 So the API also starts when Neo4j is still booting.
 """
 
+from typing import Any
+
 from fastapi import HTTPException, Request
-from neo4j import Driver, GraphDatabase
+from neo4j import Driver, GraphDatabase, RoutingControl
 
 from app.config import settings
+
+
+def read(driver: Driver, query: str, **params: Any) -> list[dict[str, Any]]:
+    """Run one read query and return the records as plain dicts.
+
+    execute_query runs the query in a managed transaction (retried on transient
+    errors). READ routing sends it to a reader in a cluster; on our single instance
+    it just states the intent. All services read through this one function.
+    """
+    records, _, _ = driver.execute_query(query, params, routing_=RoutingControl.READ)
+    return [record.data() for record in records]
 
 
 def create_driver() -> Driver:

@@ -3,7 +3,7 @@ Skill queries: search, lookup by URI, and related skills (PROJECT_PLAN section 6
 
 Structure:
   - Cypher strings are module constants, so they are easy to read and to test.
-  - `_read()` runs one read query and returns plain dicts.
+  - `_read()` (= app.database.read) runs one read query and returns plain dicts.
   - Pure Python helpers (`build_fulltext_query`, `merge_related`) hold the logic that
     is not Cypher, so they can be unit-tested without a database.
 
@@ -11,13 +11,14 @@ All queries use parameters ($uri, $limit, ...) and never paste user input into t
 query text. The one exception is the traversal depth, see ESCO_RELATED_QUERY.
 """
 
-import re
 from typing import Any
 
-from neo4j import Driver, RoutingControl
+from neo4j import Driver
 
 from app.config import settings
+from app.database import read as _read
 from app.models.skill import RelatedSkill, RelatedSource, SkillBase, SkillSummary
+from app.services.fulltext import build_fulltext_query
 
 MIN_DEPTH, MAX_DEPTH = 1, 4
 MAX_LIMIT = 200  # also the API maximum for `limit`
@@ -65,26 +66,6 @@ RETURN other.uri AS uri, other.preferredLabel AS preferredLabel, shared, jaccard
 ORDER BY jaccard DESC, shared DESC, preferredLabel
 LIMIT $limit
 """
-
-# Characters with a special meaning in Lucene query syntax (used by full-text indexes).
-_LUCENE_SPECIAL = re.compile(r'([+\-!(){}\[\]^"~*?:\\/&|])')
-
-
-def _read(driver: Driver, query: str, **params: Any) -> list[dict[str, Any]]:
-    """Run a read query (routed to a reader) and return the records as dicts."""
-    records, _, _ = driver.execute_query(query, params, routing_=RoutingControl.READ)
-    return [record.data() for record in records]
-
-
-def build_fulltext_query(text: str) -> str:
-    """Turn user input into a safe Lucene query for prefix search.
-
-    Every word is escaped (so "c++" or "(" cannot break the query) and matched either
-    exactly or as a prefix: "pyth prog" -> "(pyth OR pyth*) AND (prog OR prog*)".
-    The exact term scores higher than the prefix, so exact word matches rank first.
-    """
-    terms = [_LUCENE_SPECIAL.sub(r"\\\1", word.lower()) for word in text.split()]
-    return " AND ".join(f"({term} OR {term}*)" for term in terms)
 
 
 def search_skills(driver: Driver, text: str, limit: int) -> list[SkillSummary]:

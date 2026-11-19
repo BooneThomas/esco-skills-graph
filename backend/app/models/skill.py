@@ -1,22 +1,15 @@
 """
-Pydantic models (request/response schemas) for the skill endpoints.
+Pydantic models (request/response schemas) for the skill and skill-gap endpoints.
 
-Python code uses snake_case; the JSON API uses camelCase (as in PROJECT_PLAN section 5).
-`alias_generator=to_camel` converts e.g. `preferred_label` to `preferredLabel` in the
-JSON, and FastAPI serialises responses by alias. `populate_by_name=True` lets our own
-code create models with the snake_case names.
+All models inherit ApiModel (models/base.py): snake_case in Python, camelCase in JSON.
 """
 
 from enum import Enum
 
-from pydantic import BaseModel, ConfigDict
-from pydantic.alias_generators import to_camel
+from pydantic import Field
 
-
-class ApiModel(BaseModel):
-    """Base class: camelCase in JSON, snake_case in Python."""
-
-    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+from app.models.base import ApiModel
+from app.models.occupation import OccupationBase
 
 
 class RelatedSource(str, Enum):
@@ -60,3 +53,35 @@ class RelatedSkillsResponse(ApiModel):
     depth: int
     related_skills: list[RelatedSkill]
     count: int
+
+
+# --- Skill gap (PROJECT_PLAN section 5.4 and 6.2) -------------------------------------
+MAX_CURRENT_SKILLS = 500  # a person never has more; protects the API from huge bodies
+
+
+class SkillGapRequest(ApiModel):
+    occupation_uri: str = Field(min_length=1)
+    current_skill_uris: list[str] = Field(default_factory=list, max_length=MAX_CURRENT_SKILLS)
+
+
+class SkillsByRelation(ApiModel):
+    """Skills split by how the occupation requires them."""
+
+    essential: list[SkillBase]
+    optional: list[SkillBase]
+
+
+class CoverageStats(ApiModel):
+    essential_total: int
+    essential_covered: int
+    essential_percentage: float | None  # null when the total is 0 (ADR-007)
+    optional_total: int
+    optional_covered: int
+    optional_percentage: float | None  # 182 occupations have no optional skills
+
+
+class SkillGapResponse(ApiModel):
+    occupation: OccupationBase
+    covered_skills: SkillsByRelation
+    missing_skills: SkillsByRelation
+    coverage: CoverageStats

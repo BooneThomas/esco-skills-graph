@@ -26,7 +26,7 @@ from starlette.exceptions import HTTPException
 
 from app.config import settings
 from app.database import create_driver
-from app.routers import skills
+from app.routers import occupations, skill_gap, skills
 
 # Configure logging as early as possible so all subsequent imports can log.
 logging.basicConfig(
@@ -99,6 +99,8 @@ def http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse
 # Routers
 # ---------------------------------------------------------------------------
 app.include_router(skills.router)
+app.include_router(occupations.router)
+app.include_router(skill_gap.router)
 
 
 # ---------------------------------------------------------------------------
