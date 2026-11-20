@@ -59,7 +59,7 @@ function ComparisonTable({ rows, showBars }: { rows: Comparison[]; showBars: boo
               <td>
                 {ms(c.postgres.median_ms)} / {ms(c.postgres.p95_ms)}
               </td>
-              <td>{describeRatio(c.ratio)}</td>
+              <td className="bench-result">{describeRatio(c.ratio)}</td>
               {showBars && (
                 <td className="bars-cell">
                   <Bars c={c} max={max} />
@@ -141,7 +141,7 @@ function AbTable() {
                 <td>{before ? ms(before.postgres.median_ms) : '–'}</td>
                 <td>{ms(after.neo4j.median_ms)}</td>
                 <td>{ms(after.postgres.median_ms)}</td>
-                <td>{describeRatio(after.ratio)}</td>
+                <td className="bench-result">{describeRatio(after.ratio)}</td>
               </tr>
             );
           })}

@@ -1623,3 +1623,12 @@ docker compose down && docker compose up -d    # data stays (named volumes); `do
   - **Cause:** `styles.css` styles `td:nth-child(6)` / `(7)`. In the warm table column 6 is "Result", in the A/B table it is "Run 2: PostgreSQL".
   - **Proposed fix:** a class on the result cell instead of a column number. Screenshot 06 would then need to be taken again.
 - PROGRESS: screenshots and the student's clean-clone test ticked; Phase 11 complete.
+
+### Benchmark Tab: Winner Highlight on the Right Column (small fix, student's request)
+- **Problem** (found in screenshot 06, see above): `styles.css` highlighted the winner by column number (`td:nth-child(6)` / `(7)`).
+  - In the warm and cold tables column 6 is "Result", so that was correct (column 7 is the bars cell, which has no text).
+  - In the A/B table column 6 is "Run 2: PostgreSQL" and the result is column 7. So in the row co-occurrence / large the PostgreSQL time "13.90" was blue and "Neo4j 1.48× faster" was not highlighted; in PostgreSQL rows both the time and the result were bold.
+- **Fix:** the result cell gets `className="bench-result"` in both tables (`ComparisonTable` and `AbTable` in `BenchmarkResults.tsx`); the CSS now styles `tr.win-neo4j td.bench-result` (blue, bold) and `tr.win-postgres td.bench-result` (grey, bold). No column numbers left in the stylesheet, so a new or moved column cannot break it again.
+- **Unchanged:** the data, the numbers, the winner logic (`compare`, `EQUAL_BAND`) and the look of the warm and cold tables ("about equal" rows still have no highlight).
+- **Checks:** ESLint, Prettier and TypeScript clean; Vitest 42 passed; build OK; the frontend container was rebuilt and the served CSS contains the two `td.bench-result` rules and no `nth-child`.
+- **Not verified here:** how it looks in the browser. Screenshot 06 is retaken by the student (same file name, so the README and STUDY_GUIDE links stay valid).

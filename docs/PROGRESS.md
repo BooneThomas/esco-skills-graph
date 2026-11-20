@@ -152,6 +152,7 @@
 - [x] Verify data volume persistence (`down` + `up`: 13,939 skills, 126,051 PostgreSQL rows kept)
 - [x] Create demo walkthrough (README "Demo Walkthrough" + STUDY_GUIDE §7)
 - [x] Screenshots in `docs/screenshots/` — made by the student (6 PNG files, 760 kB), linked in README "Demo Walkthrough" and STUDY_GUIDE §7
+- [x] Benchmark tab: winner highlight on the result cell (class `bench-result`) instead of column 6/7, which hit the PostgreSQL time in the A/B table — screenshot 06 to be retaken by the student
 - [x] Final README review (tested the commands; fixed: three tabs, Python required for the import, driver install step, ports, Windows `copy`, `psycopg2` for the benchmark, `ruff` missing from dev extras)
 - [x] Final linting pass (ruff backend + scripts, ESLint, Prettier, TypeScript)
 - [x] Final test pass (139 backend, 31 frontend; `pip install -e ".[dev]"` + tests in a clean venv)

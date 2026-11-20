@@ -320,13 +320,14 @@ table.bench td {
   white-space: nowrap;
 }
 
-table.bench tr.win-neo4j td:nth-child(6) {
+/* Highlight the result cell by class, not by column number: the warm/cold tables and the
+   A/B table have their result in a different column. */
+table.bench tr.win-neo4j td.bench-result {
   color: #2f6fb3;
   font-weight: bold;
 }
 
-table.bench tr.win-postgres td:nth-child(6),
-table.bench tr.win-postgres td:nth-child(7) {
+table.bench tr.win-postgres td.bench-result {
   color: #555;
   font-weight: bold;
 }
