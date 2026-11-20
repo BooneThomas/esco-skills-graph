@@ -1609,3 +1609,17 @@ docker compose down && docker compose up -d    # data stays (named volumes); `do
   - ESLint, Prettier and TypeScript clean; Vitest **42 passed** (37 + 5); build OK (JS 641,491 bytes, CSS 3,836 bytes);
   - the frontend container was rebuilt; the served bundle contains `requestFullscreen` and `fullscreenchange`, the CSS contains `.graph-panel:fullscreen`; the API answers 200 via the frontend.
 - **Not verified:** the real fullscreen in a browser. That needs a user click, so it cannot be tested from the command line. This is for the student (STUDY_GUIDE demo step 8b).
+
+### Screenshots in the Documentation (no code changes)
+- **Files** (checked in `docs/screenshots/`): `01-graph-explorer.png`, `02-skill-gap-input.png`, `03-skill-gap-learning-path-output.png`, `04-benchmark-warm.png`, `05-benchmark-cold.png`, `06-benchmark-ab-limitations.png`.
+  - They are **PNG**: the extension and the file header (`89 50 4E 47`) agree, so they are not JPG. The exact names are used.
+  - 760 kB in total, the largest 218 kB; none is ignored by `.gitignore`.
+- **README "Demo Walkthrough":** the three scenarios plus the benchmark tab, each with its screenshot(s) and a caption that describes what is visible (relative paths `docs/screenshots/...`).
+- **STUDY_GUIDE §7:** a link to the matching screenshot(s) after each tab block of the demo (paths `screenshots/...`, relative to `docs/`).
+- **Link check:** every relative link and image in `README.md` and `docs/*.md` resolves to an existing file; there are no `.jpg` references.
+- **Found in screenshot 06, NOT changed (no code changes requested):** in the A/B table the "winner" styling hits the wrong column.
+  - In the row co-occurrence / large, the PostgreSQL time "13.90" is blue, while "Neo4j 1.48× faster" is not highlighted.
+  - In the rows PostgreSQL wins, both the PostgreSQL time and the result are bold.
+  - **Cause:** `styles.css` styles `td:nth-child(6)` / `(7)`. In the warm table column 6 is "Result", in the A/B table it is "Run 2: PostgreSQL".
+  - **Proposed fix:** a class on the result cell instead of a column number. Screenshot 06 would then need to be taken again.
+- PROGRESS: screenshots and the student's clean-clone test ticked; Phase 11 complete.

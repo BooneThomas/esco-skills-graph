@@ -144,13 +144,41 @@ Learning path: same body, `POST http://localhost:8000/api/v1/learning-path`. It 
 
 ## Demo Walkthrough
 
-Three scenarios in the frontend (http://localhost:3000). The full click-by-click script with the expected numbers is in [docs/STUDY_GUIDE.md](docs/STUDY_GUIDE.md) §7 (in Dutch).
+Three scenarios in the frontend (http://localhost:3000), plus the benchmark tab. The full click-by-click script with the expected numbers is in [docs/STUDY_GUIDE.md](docs/STUDY_GUIDE.md) §7 (in Dutch).
 
-1. **"Show me skills related to Python"** — tab *Graph Explorer*: search `python`, pick "Python (computer programming)". The graph shows its ESCO relations and the occupations that require it; the panel on the right lists related skills by source (ESCO relations: 1 at depth 1; co-occurrence: C++ first, Jaccard 0.920).
-2. **"I know Python — what is my gap for software developer?"** — tab *Skill Gap & Learning Path*: choose the occupation `software developer`, add `python`, click *Analyse skill gap*: essential 0 / 24, optional 1 / 84.
-3. **"In what order should I learn the missing skills?"** — same tab, *Generate learning path*: #1 "computer programming" (2 ESCO hops from Python), then skills that co-occur with Python; every item shows its proximity, the closest skill you have and the reason.
+### 1. "Show me skills related to Python" — tab *Graph Explorer*
 
-The third tab, *Benchmark Results*, shows the Neo4j vs PostgreSQL measurements with their limitations.
+Search `python` and pick "Python (computer programming)". The graph shows its ESCO relations and the occupations that require it; the panel on the right lists related skills by source (ESCO relations: 1 at depth 1; co-occurrence: C++ first, Jaccard 0.920).
+
+![Graph Explorer for Python (computer programming)](docs/screenshots/01-graph-explorer.png)
+*Python with 1 ESCO hop and max 50 nodes: 2 skills (blue), 48 occupations (orange), 49 edges; hovering an occupation shows its name ("computer vision engineer"). Right: related skills from both sources — ESCO first, then co-occurrence with Jaccard scores.*
+
+### 2. "I know Python — what is my gap for software developer?" — tab *Skill Gap & Learning Path*
+
+Choose the occupation `software developer`, add `python`, click *Analyse skill gap*: essential 0 / 24, optional 1 / 84.
+
+![Skill gap input: software developer with Python](docs/screenshots/02-skill-gap-input.png)
+*The input: target occupation "software developer" (ISCO 2512) and one current skill, "Python (computer programming)".*
+
+### 3. "In what order should I learn the missing skills?" — same tab
+
+Click *Generate learning path*: #1 "computer programming" (2 ESCO hops from Python), then skills that co-occur with Python; every item shows its proximity, the closest skill you have and the reason.
+
+![Skill gap and learning path results](docs/screenshots/03-skill-gap-learning-path-output.png)
+*Left: the skill gap (essential 0 / 24, optional 1 / 84 = 1.2%) with the missing skills. Right: the learning path — 107 missing skills, #1 "computer programming" via 2 ESCO hops, then essential skills that co-occur with Python (Jaccard 0.306, 0.302, …), each with its reason.*
+
+### 4. Tab *Benchmark Results*
+
+Neo4j vs PostgreSQL, read straight from `benchmark/results/` at build time, with the conclusion and the limitations.
+
+![Benchmark results: what was measured and the warm results](docs/screenshots/04-benchmark-warm.png)
+*What was measured, the key results computed from the data (warm: Neo4j faster in 1 of 15 comparisons, co-occurrence for large skills 1.24×; PostgreSQL faster in 14) and the warm medians / p95 with bars.*
+
+![Benchmark results: cold first queries](docs/screenshots/05-benchmark-cold.png)
+*Cold: the first query after a container restart (n = 9 per row). PostgreSQL is faster in every row; Neo4j pays for JVM warm-up and query planning.*
+
+![Benchmark results: Phase 7 A/B runs and limitations](docs/screenshots/06-benchmark-ab-limitations.png)
+*The Phase 7 A/B runs (`execute_query` vs `session.run`, measured back to back) with the note that absolute times differ per session, and the limitations of the benchmark.*
 
 ---
 

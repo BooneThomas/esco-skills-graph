@@ -146,18 +146,18 @@
 - [x] Test manually IN A BROWSER: Results tab (STUDY_GUIDE §7 step 16) — done by the student
 - [x] ADR-015; STUDY_GUIDE updated
 
-## Phase 11: Final Polish ✅ (student: screenshots + own clean-clone test pending)
+## Phase 11: Final Polish ✅
 - [x] Verify `docker compose up --build` works end-to-end — clean copy, separate Compose project, empty volumes: import + 24/24 checks, API + frontend OK
 - [x] Create demo setup script (`scripts/demo_setup.py`)
 - [x] Verify data volume persistence (`down` + `up`: 13,939 skills, 126,051 PostgreSQL rows kept)
 - [x] Create demo walkthrough (README "Demo Walkthrough" + STUDY_GUIDE §7)
-- [ ] Screenshots in `docs/screenshots/` — **student** (no browser available to the agent)
+- [x] Screenshots in `docs/screenshots/` — made by the student (6 PNG files, 760 kB), linked in README "Demo Walkthrough" and STUDY_GUIDE §7
 - [x] Final README review (tested the commands; fixed: three tabs, Python required for the import, driver install step, ports, Windows `copy`, `psycopg2` for the benchmark, `ruff` missing from dev extras)
 - [x] Final linting pass (ruff backend + scripts, ESLint, Prettier, TypeScript)
 - [x] Final test pass (139 backend, 31 frontend; `pip install -e ".[dev]"` + tests in a clean venv)
 - [x] Review all docs (ADR references, links, numbers in the study guide, stale texts)
 - [x] Check git for secrets, data and large files (none; only local default passwords, documented)
-- [ ] Clean clone from GitHub + `docker compose up` on the student's machine — **student**
+- [x] Clean clone from GitHub + following the README on the student's machine — done by the student, works
 - [x] Removal candidates — student's decisions carried out (BUILD_LOG "Phase 11 — Clean-up"): `pytest-asyncio` removed; `psycopg2-binary` out of the API (kept for host scripts); unused `postgres_*` settings removed; API no longer gets PostgreSQL variables or waits for PostgreSQL; dependencies installed from `pyproject.toml` only (Dockerfile + CI); `download_esco.py` kept, its "checks only, downloads nothing" made explicit; plan §5.7 kept
 - [x] Found while checking: `.env` from `.env.example` made `app.config` crash (`extra="forbid"`) — fixed with `extra="ignore"` + regression test
 - [x] Graph Explorer fullscreen (student's request): Fullscreen API on the graph panel, Esc exits, view refit without a new layout

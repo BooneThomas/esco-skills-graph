@@ -348,6 +348,8 @@ URI's voor Swagger (deel B):
 | 8b | Klik "Fullscreen" bij de graaf; klik een blauwe skill; druk Esc | Het graafvak (met hops en max nodes) vult het scherm; hercentreren werkt; Esc keert terug | "Fullscreen API van de browser: Esc werkt vanzelf. Bij in- en uitgaan meet Cytoscape het vak opnieuw en past het de zoom aan; de layout draait niet opnieuw, dus de posities blijven gelijk." |
 | 9 | (optioneel) Zoek "use different communication channels", bron co-occurrence | 0 resultaten, met een uitleg eronder | "Bewust: Jaccard filtert generieke skills weg." |
 
+Screenshot van deze tab: [01-graph-explorer.png](screenshots/01-graph-explorer.png) (stap 2, met een hover-label op een beroep; rechts de verwante skills, bron both).
+
 *Tab "Skill Gap & Learning Path"*
 
 | # | Actie | Verwacht (gemeten via de API) | Wat ik zeg |
@@ -359,11 +361,15 @@ URI's voor Swagger (deel B):
 | 14 | Verwijder Python (×) | Beide resultaten verdwijnen | "Een resultaat hoort bij zijn invoer; een oud antwoord wordt genegeerd." |
 | 15 | (foutdemo) Terminal: `docker compose stop neo4j`, klik "Analyse"; daarna `docker compose start neo4j`, wacht ~15 s, klik "Try again" | Eerst een rood vak "Database unavailable" met "Try again", daarna weer het resultaat | "De API zet het verbindingsprobleem om in een 503; de UI toont het netjes en laat opnieuw proberen." |
 
+Screenshots van deze tab: [02-skill-gap-input.png](screenshots/02-skill-gap-input.png) (stappen 10–11) en [03-skill-gap-learning-path-output.png](screenshots/03-skill-gap-learning-path-output.png) (stappen 12–13).
+
 *Tab "Benchmark Results"*
 
 | # | Actie | Verwacht (uit de resultaatbestanden) | Wat ik zeg |
 |---|---|---|---|
 | 16 | Open de tab "Benchmark Results" en scroll van boven naar onder | "Key results": Neo4j sneller in 1, PostgreSQL in 14 (warm, 15 vergelijkingen). De warme tabel: co-occurrence groot "Neo4j 1.24× faster". Koud: PostgreSQL overal. A/B-tabel met de opmerking "PostgreSQL took 52–66% of its Phase 6 time". Onderaan de beperkingen | "Elk cijfer komt uit de bestanden in `benchmark/results/`, niets is ingetypt. Ik toon bewust ook de beperkingen en het verschil tussen sessies; zo is de tab niet misleidend." |
+
+Screenshots van deze tab (stap 16): [04-benchmark-warm.png](screenshots/04-benchmark-warm.png) (wat er gemeten is, belangrijkste resultaten, warme tabel), [05-benchmark-cold.png](screenshots/05-benchmark-cold.png) (koude tabel), [06-benchmark-ab-limitations.png](screenshots/06-benchmark-ab-limitations.png) (A/B-runs en beperkingen).
 
 **Deel B — Swagger (http://localhost:8000/docs), kort**
 
