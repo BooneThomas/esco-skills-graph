@@ -1632,3 +1632,45 @@ docker compose down && docker compose up -d    # data stays (named volumes); `do
 - **Unchanged:** the data, the numbers, the winner logic (`compare`, `EQUAL_BAND`) and the look of the warm and cold tables ("about equal" rows still have no highlight).
 - **Checks:** ESLint, Prettier and TypeScript clean; Vitest 42 passed; build OK; the frontend container was rebuilt and the served CSS contains the two `td.bench-result` rules and no `nth-child`.
 - **Not verified here:** how it looks in the browser. Screenshot 06 is retaken by the student (same file name, so the README and STUDY_GUIDE links stay valid).
+
+## Phase 12 — Study Guide: Review and Extension (final entry)
+
+### What Was Checked
+- **Tests re-run:**
+  - backend 141 passed (50 unit, 63 API, 12 fixture graph, 16 ESCO data), coverage 97.40%;
+  - frontend 42 passed (client 6, graph elements 5, phase 9 helpers 12, benchmark 9, layout 5, fullscreen 5); ESLint, Prettier and TypeScript clean; build 641,541 bytes of JS.
+- **Demo numbers re-measured against the running API:**
+  - Python: ESCO depth 1 → 1 result ("use scripting programming"); depth 4 → 23; co-occurrence → C++ first (Jaccard 0.92, 46 shared), 78 in total; both / depth 2 → JavaScript "both" (0.746);
+  - software developer + Python: essential 0 / 24, optional 1 / 84 (1.2%); learning path 107 items, #1 "computer programming" (ESCO, 2 hops), #2 and #3 via co-occurrence;
+  - `depth=9` → 422 with `query.depth`; an unknown occupation → 404; "use different communication channels" → 0 co-occurrence results.
+- **Graph counts** (cypher-shell, for the new exercises): Skill 13,939, Occupation 3,039, SkillGroup 640, ISCOGroup 619; REQUIRES_SKILL 126,051, BROADER_THAN 20,819, RELATED_TO 5,818, PART_OF 3,648; software developer 24 essential + 84 optional; Python required by 49 occupations.
+- **Other numbers traced** to BUILD_LOG, BENCHMARK.md or an ADR: import times, fixed cost per query, cold start, A/B results, layout measurement, system sizes, benchmark settings (3 skills per class, seed 42, 10 + 100 runs, 3 cold rounds).
+
+### Fixed in `docs/STUDY_GUIDE.md` (10 items)
+1. Sources: "ADR-001 t/m ADR-011" → ADR-015.
+2. The status line: all phases done, screenshots present.
+3. "neighbourhood for the later frontend" → "for the frontend".
+4. Unit tests 48 → 50 (the two config tests were added later).
+5. Weakness "no screenshots in the repo" removed (there are six now).
+6. Coverage and CI counts were under "what the Benchmark tab computes"; moved to "Tests".
+7. "first query after a restart ~0.7 s" → the measured 759 ms.
+8. Demo step 16 was marked "not tested in a browser"; the student tested it in Phase 10 (and made screenshots 04–06). Only Swagger (steps 17–18) is still untested in a browser.
+9. "Not supported by the repo" list updated accordingly, plus the Phase 12 questions the student answers in their own words.
+10. Bundle "640 kB" → "about 640 kB (641,541 bytes at the last build)".
+
+### Added
+- **§4:** six questions with model answers: Cypher injection, sync `def` endpoints, `MERGE` vs `CREATE`, a bug you found yourself (CI env variable, nginx IP, gitignored `lib/`), what CI does and does not test, the way to production.
+- **§5:** weakness "CI does not build the Docker images; no deploy".
+- **§9 Cypher basics:** the building blocks with where they are used, the project's own ESCO-related, co-occurrence and import queries explained line by line, and four exercises for Neo4j Browser with their checked results.
+  - One claim was corrected while writing: `PROFILE` was *not* used for the measurements; only the PostgreSQL plans were checked, with `EXPLAIN ANALYZE` (ADR-009).
+- **§10 Docker and CI explained:** image / container / volume / network, the five Compose services, the multi-stage Dockerfiles, layer caching, the allow-list `.dockerignore`, nginx, the two CI jobs, and the commands to know.
+- **§11 one-page cheat sheet.**
+- The §7 numbering is unchanged, so the README link "STUDY_GUIDE.md §7" still points to the demo script. Link check: every relative link in `README.md` and `docs/` resolves.
+
+### Comment Fixed (student's decision)
+- `frontend/src/lib/graphLayout.ts` said the layout gave "14–18" close node pairs. That is the result of candidate C during the comparison; the log records 13–17 for the final settings (see "Graph Explorer Readability Fix" above). The comment now says 13–17, the same as the study guide. Comment only, no code change; ESLint and Prettier clean.
+
+### Open for the Student
+- Test demo steps 17–18 in Swagger UI in a browser.
+- Prepare the link with TechWolf (not in the repo).
+- Answer the Phase 12 questions from memory.

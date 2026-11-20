@@ -1,8 +1,8 @@
 # Studiegids — ESCO Skills Graph (interview TechWolf, vrijdag 27 november 2026)
 
-> Alles hieronder komt uit de repo: code, ADR-001 t/m ADR-011, `docs/BUILD_LOG.md`, `docs/BENCHMARK.md`.
+> Alles hieronder komt uit de repo: code, ADR-001 t/m ADR-015, `docs/BUILD_LOG.md`, `docs/BENCHMARK.md`.
 > Waar iets **niet** uit de repo te halen is, staat **[NIET IN DE REPO]**. Bereid dat zelf voor of zeg het eerlijk.
-> Stand: backend fases 1–7 klaar, CI groen. Frontend met drie tabs: Graph Explorer (Phase 8), Skill Gap & Learning Path (Phase 9) en Benchmark Results (Phase 10). Phase 11 (afwerking): één commando om alles te starten (`python scripts/demo_setup.py`), en een test vanaf nul geslaagd.
+> Stand: alle fases (0–12) klaar, CI groen. Backend fases 1–7; frontend met drie tabs: Graph Explorer (Phase 8), Skill Gap & Learning Path (Phase 9) en Benchmark Results (Phase 10). Phase 11 (afwerking): één commando om alles te starten (`python scripts/demo_setup.py`), een test vanaf nul geslaagd, screenshots in `docs/screenshots/`. Phase 12: deze gids nagekeken tegen de repo en aangevuld (§9 Cypher, §10 Docker en CI, §11 spiekbriefje).
 
 ---
 
@@ -20,7 +20,7 @@ Ik heb de Europese ESCO-dataset, met 3.039 beroepen en 13.939 skills, in een gra
   - verwante skills (`source=esco|cooccurrence|both`);
   - skill gap (wat heb je, wat mis je voor een beroep);
   - leerpad (eerst essential; daarbinnen eerst wat via ESCO ≤ 2 hops dicht bij je kennis ligt, dan co-occurrence, dan de rest);
-  - een graph-neighbourhood voor de latere frontend.
+  - een graph-neighbourhood voor de frontend.
 - **Benchmark.** Neo4j tegenover PostgreSQL op dezelfde data, met gecontroleerd identieke resultaten. PostgreSQL wint de dunne RELATED_TO-traversals; Neo4j wint co-occurrence voor grote skills. Mijn conclusie is dus niet "graph is altijd sneller", maar: Neo4j wint waar het werk groeit met de buurt van een knoop, en de queries zijn veel korter en minder fragiel.
 - **Frontend.** Een kleine React-app met drie tabs:
   - Graph Explorer: een skill zoeken, de graaf eromheen zien met Cytoscape.js, klikken om te hercentreren, en verwante skills per bron;
@@ -123,7 +123,7 @@ Starten: python scripts/demo_setup.py = docker compose up -d --build → wachten
 
 **Hoe test je?**
 > Vier lagen:
-> - unit-tests met een nep-driver (48);
+> - unit-tests zonder database, met een nep-driver waar een query nodig is (50);
 > - API-tests waarbij de services vervangen zijn (63);
 > - end-to-end tests op een echte Neo4j met een zelfgemaakte graaf van 7 skills en 4 beroepen, waarvan elke verwachte waarde met de hand te berekenen is (12, ook in CI);
 > - tests op de echte ESCO-data, alleen lokaal (16).
@@ -209,6 +209,39 @@ Starten: python scripts/demo_setup.py = docker compose up -d --build → wachten
 **Waarom Cytoscape.js, en waarom zonder wrapper?**
 > Een graaf van hoogstens 100 knopen moet leesbaar zijn en klikbaar. Cytoscape heeft daar layouts, stijlen en events voor. Ik gebruik het rechtstreeks: React geeft een lege `div`, en een `useEffect` maakt Cytoscape één keer aan en ruimt het weer op. De wrapper zou een extra dependency zijn die volgens het plan zelf achterloopt. De omzetting van API-data naar Cytoscape-elementen is een pure functie met unittests.
 
+**Hoe voorkom je Cypher-injectie?**
+> Gebruikersinvoer komt nooit in de querytekst, altijd als parameter: `{uri: $uri}`, `LIMIT $limit`. De driver stuurt de waarden apart van de tekst. Eén uitzondering: de diepte in `[:RELATED_TO*1..4]`, want de grenzen van een pad met variabele lengte kunnen in Cypher geen parameter zijn. Die zet ik dus in de tekst, maar pas nadat de code gecontroleerd heeft dat het een geheel getal van 1 tot 4 is (en de API weigert al alles daarbuiten met een 422).
+
+**Waarom gewone `def`-endpoints en geen `async def`?**
+> De Neo4j-driver die ik gebruik is synchroon. FastAPI voert gewone `def`-endpoints uit in een threadpool, dus een query die wacht, blokkeert de andere requests niet. Een `async def` met een synchrone driver zou juist de event loop blokkeren. Async zou pas zin hebben met de async-driver én veel gelijktijdige requests, en dat heb ik niet gemeten.
+
+**Wat is het verschil tussen `MERGE` en `CREATE` in je import?**
+> `CREATE` maakt altijd iets nieuws: twee keer importeren geeft dubbele knopen. `MERGE` zoekt eerst en maakt alleen aan wat ontbreekt; dankzij de uniqueness constraint op `uri` gebruikt dat zoeken een index. Bij relaties doe ik eerst `MATCH` van beide uiteinden en dan `MERGE (a)-[r:REQUIRES_SKILL]->(b)` *zonder* de eigenschap `relationType`, en die zet ik daarna met `SET`. Zo heeft een paar altijd precies één relatie, ook als het type in ESCO zou veranderen.
+
+**Vertel over een fout die je zelf gevonden hebt.**
+> Drie korte voorbeelden, kies er één:
+> - **CI rood door een omgevingsvariabele.** Een test controleerde dat de API `.env.example` kan lezen. Lokaal groen, in CI rood: CI zet `NEO4J_AUTH` voor zijn test-Neo4j, en een echte omgevingsvariabele wint (bewust) van het `.env`-bestand. Oplossing in de test, niet in de app: de variabelen eerst weghalen. Les: CI nabootsen met zijn omgevingsvariabelen, niet alleen met zijn installatiecommando.
+> - **nginx bleef het oude IP van de API gebruiken.** Na het herbouwen van alleen de API gaf de frontend 502. Gereproduceerd, dan opgelost met Docker's DNS-resolver en een variabele in `proxy_pass` (zie de vraag hierboven).
+> - **Een map verdween uit git.** De Python-regel `lib/` in `.gitignore` negeerde ook `frontend/src/lib/`. Gevonden met `git status -uall` vóór de commit; nu staat er `/lib/`, alleen voor de root.
+
+**Wat doet je CI precies, en wat test het niet?**
+> Bij elke push en pull request naar `main` draaien twee jobs naast elkaar (zie §10):
+> - backend: ruff (lint en opmaak), dan pytest met coverage ≥ 80%, met een echte Neo4j als service container voor de testgraaf;
+> - frontend: `npm ci`, ESLint, Prettier, TypeScript, Vitest en een productiebuild.
+>
+> Niet in CI: de tests op de echte ESCO-data (die staat niet in git, dus 16 skipped), de Docker-images bouwen, en de UI in een browser. Die drie heb ik lokaal gedaan.
+
+**Wat zou je doen om dit naar productie te brengen?**
+> Alles wat ik nu bewust heb weggelaten, uit mijn ADR's en de lijst met zwakke punten:
+> - authenticatie, rate limiting en caching; CORS voor het echte domein;
+> - managed transacties met retries als Neo4j een cluster wordt (ADR-011);
+> - alle images vastzetten, ook PostgreSQL, en de images in CI bouwen;
+> - de import in een container, en `neo4j-admin import` bij veel grotere data (ADR-006);
+> - co-occurrence vooraf berekenen als de latency een probleem wordt (ADR-004);
+> - de drempels en het leerpad valideren met echte gebruikers.
+>
+> En opnieuw meten op de doelhardware, met gelijktijdige clients (ADR-009).
+
 **Hoe hangt dit samen met wat TechWolf doet?**
 > **[NIET IN DE REPO]** Zoek zelf op wat TechWolf publiek vertelt over hun product en hun gebruik van ESCO of skills-graphs. Beweer niet dat ze Neo4j gebruiken: dat is nergens onderbouwd.
 
@@ -233,12 +266,12 @@ Starten: python scripts/demo_setup.py = docker compose up -d --build → wachten
 | De tab Benchmark Results is statisch: na een nieuwe run moet de frontend opnieuw gebouwd worden | "Bewust: geen backendwijziging, en elk cijfer komt rechtstreeks uit de resultaatbestanden." |
 | De import draait op de host: je hebt Python 3.12 en de Neo4j-driver nodig, niet alleen Docker | "Bewust: de CSV's staan op je schijf, niet in een image. Een import-container zou de volgende stap zijn." |
 | De versies voor de scripts op de host (`neo4j`, `psycopg2-binary`) staan als `pip install`-regel in de README, niet in `pyproject.toml` | "Bewust: de API-image en CI lezen alleen `pyproject.toml`; de hostscripts zijn een aparte, kleine installatie." |
-| Geen screenshots in de repo | "De demo is beschreven en getest; screenshots maak ik zelf in de browser." |
 | Geen echte grafieken (Recharts), alleen tabellen met balken | "De exacte cijfers staan ernaast; een grafiekbibliotheek zou de bundle nog groter maken." |
 | Geen URL per tab; "my skills" alleen via zoeken toe te voegen, niet bewaard bij herladen | "Klein gehouden; een router en localStorage zouden de volgende stap zijn." |
 | Een 422 kan de UI zelf niet veroorzaken; de afhandeling is alleen unit-getest | "Elke URI komt uit een zoekresultaat; in Swagger toon ik de 422." |
 | Frontend: geen componenttests, alleen unittests (client, graafomzetting) | "De UI test ik manueel; met meer schermen zou ik Testing Library toevoegen." |
-| De JavaScript-bundle is 640 kB (geminificeerd), vooral door Cytoscape | "Bekend en aanvaardbaar voor een demo; code-splitting zou het verkleinen." |
+| De JavaScript-bundle is ongeveer 640 kB (geminificeerd), vooral door Cytoscape | "Bekend en aanvaardbaar voor een demo; code-splitting zou het verkleinen." |
+| CI bouwt de Docker-images niet; er is geen deploy | "De images heb ik lokaal en in een schone kopie gebouwd en getest. Een `docker compose build`-stap in CI zou de volgende stap zijn." |
 | De knoopdetails tonen geen beschrijving; een beroep hercentreert niet | "Dat zit niet in het neighbourhood-endpoint, en ik heb de backend niet aangepast voor de frontend." |
 | PostgreSQL-image niet vastgezet | "De tag 16.16-alpine was een andere build dan de gemeten image." |
 | ESCO-datatests niet in CI | "Die data staat niet in git; in CI test ik met de testgraaf." |
@@ -294,7 +327,9 @@ Starten: python scripts/demo_setup.py = docker compose up -d --build → wachten
 **Tests**
 - Backend: 141 tests: 50 unit, 63 API, 12 testgraaf, 16 ESCO.
 - Frontend: 42 Vitest-tests (API-client 6, graafomzetting 5, fouten/profiel/opmaak 12, benchmarkdata 9, layout/hover 5, fullscreen 5); ESLint, Prettier en TypeScript zonder fouten.
-- Frontend-image: 74,5 MB; JavaScript-bundle 640 kB (geminificeerd).
+- Frontend-image: 74,5 MB; JavaScript-bundle ongeveer 640 kB (geminificeerd; 641.541 bytes bij de laatste build).
+- Coverage 97%; CI faalt onder 80%.
+- CI: 125 passed, 16 skipped (de ESCO-tests), lokaal nagebootst met de omgevingsvariabelen van CI.
 
 **Systeem (gemeten in Phase 11)**
 - Start vanaf nul (schone kopie, lege volumes) met `demo_setup.py`: 63 s, inclusief een import van 20,9 s en 24/24 checks. Docker had de image-lagen al in zijn cache; op een nieuwe machine komen de downloads erbij.
@@ -310,8 +345,6 @@ Starten: python scripts/demo_setup.py = docker compose up -d --build → wachten
 - RELATED_TO: PostgreSQL 1,50–1,95× sneller.
 - Koud: PostgreSQL sneller in 15 van de 15.
 - In de A/B-sessie (Phase 7) had PostgreSQL maar 52–66% van zijn Phase 6-tijd nodig. Daarom vergelijk ik absolute tijden alleen binnen één sessie.
-- Coverage 97%; CI faalt onder 80%.
-- CI: 125 passed, 16 skipped (de ESCO-tests), lokaal nagebootst met de omgevingsvariabelen van CI.
 
 ---
 
@@ -321,11 +354,12 @@ De hele demo loopt via de **frontend** op http://localhost:3000. **Swagger UI** 
 
 **Vooraf (thuis, de dag ervoor):**
 - `python scripts/demo_setup.py` draaien: dat start alles, importeert alleen als Neo4j leeg is, en opent de frontend. Controleer daarna de data met `python scripts/verify_import.py` (24/24).
-- De hele demo één keer doorlopen: zo is Neo4j warm (de eerste query na een herstart kost ~0,7 s) en weet je zeker dat alles werkt.
+- De hele demo één keer doorlopen: zo is Neo4j warm (de eerste query na een herstart kostte 759 ms) en weet je zeker dat alles werkt.
 - **Wat getest is:**
   - stappen 1–9 heb jij in de browser getest (Phase 8);
   - stappen 10–15 (de tab Skill Gap) heb jij in de browser getest (Phase 9);
-  - stap 16 (de tab Benchmark Results) is gebouwd, gelint en unit-getest, en de bundle is gecontroleerd. **[NIET GETEST IN EEN BROWSER]** Doe dat zelf vóór het gesprek.
+  - stap 16 (de tab Benchmark Results) heb jij in de browser getest (Phase 10), en de screenshots 04–06 komen daarvan;
+  - deel B (Swagger, stappen 17–18) is alleen met curl getest. **[NIET GETEST IN EEN BROWSER]** Doe dat zelf vóór het gesprek.
 
 URI's voor Swagger (deel B):
 - Python: `http://data.europa.eu/esco/skill/ccd0a1d9-afda-43d9-b901-96344886e14d`
@@ -395,6 +429,173 @@ Screenshots van deze tab (stap 16): [04-benchmark-warm.png](screenshots/04-bench
 
 ---
 
+## 9. Cypher-basis, met voorbeelden uit dit project
+
+Cypher beschrijft het **patroon** dat je in de graaf zoekt, bijna als een tekening: `(knoop)` is een knoop, `-[:TYPE]->` een relatie met een richting. Neo4j zoekt alle plekken in de graaf waar dat patroon past.
+
+**De bouwstenen die ik gebruik**
+
+| Bouwsteen | Betekenis | Waar in het project |
+|---|---|---|
+| `(s:Skill {uri: $uri})` | Een knoop met label `Skill` en eigenschap `uri` gelijk aan de parameter `$uri` | Een skill opzoeken (`skill_service.py`) |
+| `-[:REQUIRES_SKILL]->` / `<-[:REQUIRES_SKILL]-` | Een relatie van een bepaald type, in een richting | Beroep → skill |
+| `-[:RELATED_TO*1..2]-` | Een pad van 1 tot 2 relaties; **zonder pijl** = beide richtingen | ESCO-verwante skills (ADR-005) |
+| `WHERE` | Filteren | `WHERE related <> start` |
+| `WITH` | Een tussenresultaat doorgeven, zoals een pijplijn. Na een aggregatie werkt `WITH … WHERE` zoals `HAVING` in SQL | Co-occurrence: eerst tellen, dan filteren |
+| `count(*)`, `min(...)` | Aggregatie. Er is geen `GROUP BY`: Cypher groepeert op de andere kolommen in dezelfde `WITH`/`RETURN` | `min(length(path)) AS distance` |
+| `COUNT { patroon }` | Hoeveel keer een patroon voorkomt (een kleine subquery) | Het aantal beroepen van een skill |
+| `UNWIND $lijst AS x` | Een lijst omzetten in rijen: één query voor veel waarden | De skill gap, de import in batches van 1.000 |
+| `MERGE` | Zoeken, en aanmaken als het niet bestaat: idempotent | `scripts/import_neo4j.py` |
+| `CREATE CONSTRAINT … IF NOT EXISTS` | Een unieke eigenschap, met een index erbij | `uri` per label |
+| `CALL db.index.fulltext.queryNodes(...)` | Zoeken in de full-text index | Zoeken terwijl je typt |
+| `ORDER BY … LIMIT` | Sorteren en begrenzen, net als in SQL | Overal |
+| `EXPLAIN` / `PROFILE` | Het queryplan tonen (`PROFILE` voert de query ook uit en telt de rijen) | Niet gebruikt voor de metingen (ADR-009 meet aan de clientkant). Bij PostgreSQL heb ik de plannen met `EXPLAIN ANALYZE` nagekeken |
+
+**Voorbeeld 1: ESCO-verwante skills** (`ESCO_RELATED_QUERY`, de diepte is hier 2)
+
+```cypher
+MATCH path = (start:Skill {uri: $uri})-[:RELATED_TO*1..2]-(related:Skill)
+WHERE related <> start
+WITH related, min(length(path)) AS distance
+RETURN related.uri AS uri, related.preferredLabel AS preferredLabel, distance
+ORDER BY distance, preferredLabel
+LIMIT $limit
+```
+
+In woorden: zoek alle paden van 1 tot 2 RELATED_TO-stappen vanaf de startskill, in beide richtingen. Een skill kan via meerdere paden bereikbaar zijn, dus per skill hou ik de kortste afstand. Dan de dichtste eerst, en bij gelijke afstand op naam (zodat het resultaat altijd hetzelfde is). Dezelfde vraag in SQL is een recursieve CTE: 24 regels tegenover 6 in Cypher (BENCHMARK.md).
+
+**Voorbeeld 2: co-occurrence** (`COOCCURRENCE_QUERY`; het commentaar is toegevoegd voor deze gids)
+
+```cypher
+// van skill s terug naar elk beroep dat s vraagt, en weer vooruit naar elke andere skill van dat beroep
+MATCH (s:Skill {uri: $uri})<-[:REQUIRES_SKILL]-(:Occupation)-[:REQUIRES_SKILL]->(other:Skill)
+WHERE other <> s
+// één pad per gedeeld beroep, dus tellen = het aantal gedeelde beroepen
+WITH s, other, count(*) AS shared
+WHERE shared >= $minShared                       // minstens 2
+// Jaccard = gedeeld / (beroepen van s + beroepen van other - gedeeld)
+WITH other, shared,
+     toFloat(shared) / (COUNT { (s)<-[:REQUIRES_SKILL]-() }
+                        + COUNT { (other)<-[:REQUIRES_SKILL]-() } - shared) AS jaccard
+WHERE jaccard >= $minJaccard                     // minstens 0,2
+RETURN other.uri AS uri, other.preferredLabel AS preferredLabel, shared, jaccard
+ORDER BY jaccard DESC, shared DESC, preferredLabel
+LIMIT $limit
+```
+
+Twee details om uit te kunnen leggen:
+- `toFloat(...)`: een geheel getal gedeeld door een geheel getal geeft in Cypher weer een geheel getal (dus 0). Daarom eerst naar een kommagetal.
+- Het werk groeit met de buurt: een skill die door veel beroepen gevraagd wordt, heeft veel paden. Daarom wint Neo4j precies deze query bij grote skills (benchmark, 1,24×). In SQL is het 29 regels tegenover 11.
+
+**Voorbeeld 3: idempotente import** (`scripts/import_neo4j.py`)
+
+```cypher
+UNWIND $rows AS row
+MERGE (n:Skill {uri: row.uri})
+SET n += row
+```
+
+`UNWIND` maakt van een batch van 1.000 rijen 1.000 Cypher-rijen; `MERGE` vindt de knoop via de unieke `uri` of maakt hem aan; `SET n += row` zet de andere eigenschappen. Een tweede run verandert dus niets aan de aantallen.
+
+**Zelf proberen in Neo4j Browser** (http://localhost:7474, gebruiker `neo4j`, wachtwoord uit je `.env`). Elke uitkomst hieronder is nagekeken op de geïmporteerde data:
+
+| Query | Uitkomst |
+|---|---|
+| `MATCH (n) RETURN labels(n) AS label, count(*) AS n ORDER BY n DESC` | Skill 13.939, Occupation 3.039, SkillGroup 640, ISCOGroup 619 |
+| `MATCH ()-[r]->() RETURN type(r) AS type, count(*) AS n ORDER BY n DESC` | REQUIRES_SKILL 126.051, BROADER_THAN 20.819, RELATED_TO 5.818, PART_OF 3.648 |
+| `MATCH (:Occupation {preferredLabel: "software developer"})-[r:REQUIRES_SKILL]->(:Skill) RETURN r.relationType, count(*)` | essential 24, optional 84 |
+| `MATCH (:Skill {preferredLabel: "Python (computer programming)"})<-[:REQUIRES_SKILL]-(o:Occupation) RETURN count(o)` | 49 beroepen |
+
+Tip: in Neo4j Browser zet je een parameter met `:param uri => "http://data.europa.eu/esco/skill/ccd0a1d9-afda-43d9-b901-96344886e14d"`. Dan kun je de queries uit de services letterlijk plakken (vul `$limit` en de andere parameters op dezelfde manier in).
+
+---
+
+## 10. Docker en CI, uitgelegd
+
+**Vier begrippen**
+- **Image:** een pakket met alles om een programma te draaien (besturingssysteem-laag, Python of Node, de code). Wordt gebouwd uit een `Dockerfile`, of gedownload (`neo4j:5.26.33-community`).
+- **Container:** een draaiende image. Je kunt hem stoppen en weggooien; wat erin geschreven werd, is dan weg.
+- **Volume:** opslag buiten de container. Daarom overleeft de data van Neo4j en PostgreSQL een `docker compose down`; alleen `down -v` gooit ze weg.
+- **Netwerk:** Compose zet alle services in één netwerk, waarin de **servicenaam de hostnaam** is. De API verbindt met `bolt://neo4j:7687`, nginx met `http://api:8000`. Vanaf je eigen pc gebruik je `localhost` en de gepubliceerde poorten.
+
+**`docker-compose.yml`: vijf services**
+
+| Service | Image | Poort op je pc | Belangrijk |
+|---|---|---|---|
+| `neo4j` | `neo4j:5.26.33-community` (vastgezet) | 7474 (browser), 7687 (Bolt) | Volume `neo4j_data`; heap 512 MB–1 GB; health check op de HTTP-poort |
+| `neo4j-test` | dezelfde | 7688 | Profiel `test`: start niet met een gewone `up`. Geen volume: de tests laden hun testgraaf zelf |
+| `postgres` | `postgres:16-alpine` (niet vastgezet) | 5432 | Alleen voor de benchmark; health check `pg_isready` |
+| `api` | eigen build uit `backend/` | 8000 | `depends_on: neo4j` met `condition: service_healthy`; `restart: on-failure` |
+| `frontend` | eigen build, context = de root van de repo | 3000 (→ 80 in de container) | nginx; de context is de root omdat de tab Benchmark `benchmark/results/` meebouwt |
+
+**De twee Dockerfiles: multi-stage**
+- **Backend:** stage 1 (`python:3.12-slim`) leest met `tomllib` de runtime-dependencies uit `pyproject.toml` en installeert ze. Stage 2 kopieert alleen de geïnstalleerde pakketten en `app/`, en draait als gewone gebruiker (`appuser`), niet als root. Geen pytest of ruff in de image.
+- **Frontend:** stage 1 (`node:20.17.0-alpine`) doet `npm ci` en `npm run build`. Stage 2 (`nginx:1.27.5-alpine`) krijgt alleen de gebouwde bestanden: Node zit niet in de eindimage (74,5 MB).
+- **Layer-cache:** eerst alleen `pyproject.toml` of `package.json` + `package-lock.json` kopiëren en installeren, pas daarna de code. Verander je alleen code, dan hergebruikt Docker de installatielaag.
+- **`.dockerignore`** in de root werkt met een allow-list: alleen `frontend/` en `benchmark/results/` gaan naar de build, dus geen data of `node_modules` van je pc.
+
+**nginx in de frontend-container**: serveert de gebouwde app, en stuurt alles onder `/api/` door naar `http://api:8000`. `try_files … /index.html` vangt onbekende paden op. De `resolver 127.0.0.11` zorgt dat nginx het adres van `api` opnieuw opzoekt (zie de vraag in §4).
+
+**CI: `.github/workflows/ci.yml`**
+- **Wanneer:** bij elke push en elke pull request naar `main`. Twee jobs draaien naast elkaar op een schone Ubuntu-machine van GitHub.
+- **Job `backend-ci`:**
+  1. een **service container** `neo4j:5.26.33-community` (wachtwoord `testpassword`); GitHub wacht op zijn health check;
+  2. Python 3.12, en `pip install -e ".[dev]"`: dezelfde vastgezette versies als de image, plus pytest en ruff;
+  3. `ruff check` en `ruff format --check` voor `app/`, `tests/` en `scripts/`;
+  4. `pytest --cov=app --cov-fail-under=80`: 125 passed, 16 skipped (de ESCO-tests vinden alleen de testgraaf en slaan zichzelf over).
+- **Job `frontend-ci`:** Node 20.17.0, `npm ci` (exact uit `package-lock.json`), ESLint, Prettier, TypeScript, Vitest (42 tests) en de productiebuild.
+- **Faalt één stap, dan is de job rood** en zie je in het tabblad Actions welke stap en waarom.
+- **Niet in CI:** de Docker-images bouwen, deployen, en de ESCO-datatests (zie de vraag in §4).
+
+**Commando's die je moet kunnen uitleggen**
+
+| Commando | Wat het doet |
+|---|---|
+| `docker compose up -d --build` | Eigen images (opnieuw) bouwen en alles op de achtergrond starten |
+| `docker compose up -d --build api` | Alleen de API herbouwen en herstarten |
+| `docker compose ps` / `logs -f api` | Wat draait er, en de logs van de API volgen |
+| `docker compose stop neo4j` / `start neo4j` | Eén service stoppen of starten (de foutdemo, stap 15) |
+| `docker compose down` / `down -v` | Alles stoppen; met `-v` ook de data weggooien |
+| `docker compose --profile test up -d neo4j-test` | De test-Neo4j starten (poort 7688) |
+| `python scripts/demo_setup.py` | Alles starten, wachten, importeren als Neo4j leeg is, controleren, browser openen |
+
+---
+
+## 11. Spiekbriefje (1 pagina)
+
+**In één zin:** ESCO v1.2.1 in Neo4j, een FastAPI-API voor verwante skills, skill gap en leerpad, een React-frontend, en een eerlijke benchmark tegen PostgreSQL.
+
+**Tien getallen**
+
+| | |
+|---|---|
+| Beroepen / skills | 3.039 / 13.939 |
+| Knopen / relaties | 18.237 / 156.336 |
+| REQUIRES_SKILL | 126.051 |
+| Skills met een ESCO-relatie | 40,5% → met co-occurrence 71,0% |
+| Drempels co-occurrence | ≥ 2 gedeelde beroepen, Jaccard ≥ 0,2 |
+| Benchmark warm | Neo4j wint 1 van 15 (co-occurrence groot, 1,24×); PostgreSQL 14 |
+| Vaste kost per query | Neo4j `execute_query` 4,45 ms, `session.run` 2,68 ms, PostgreSQL 1,12 ms |
+| Neo4j koude start | 0,2–1,7 s |
+| Tests | 141 backend (97% coverage), 42 frontend |
+| ADR's | 15 |
+
+**Endpoints** (`/api/v1/...`): `skills/search`, `skills/{uri}/related?source=esco|cooccurrence|both&depth=1..4`, `skills/{uri}/neighbourhood`, `occupations/search`, `POST skill-gap`, `POST learning-path`, `health`.
+
+**Drie keuzes in één adem**
+- Neo4j: om de expressiviteit (6–11 tegenover 24–29 regels) en de co-occurrence-workload, niet om snelheid in het algemeen.
+- Co-occurrence bij de query: de database blijft 100% ESCO; vooraf berekenen als de latency een probleem wordt.
+- Leerpad in tiers (ESCO ≤ 2 hops → co-occurrence → none): hops en Jaccard zijn andere eenheden, dus geen gemengde score.
+
+**Drie zwakke punten die ik zelf noem:** dunne ESCO-graaf; een benchmark op één laptop met één client; drempels en leerpad niet gevalideerd met gebruikers.
+
+**Demo in vier stappen:** Python in Graph Explorer → software developer + Python in Skill Gap → Generate learning path → Benchmark Results. Swagger alleen voor de 422 en de 404.
+
+**Afsluiter:** "Neo4j wint alleen waar het werk groeit; op de dunne traversals wint PostgreSQL. Zo heb ik het ook opgeschreven."
+
+---
+
 ## Niet onderbouwd door de repo: zelf voorbereiden
 - Wat TechWolf precies doet en hoe het dit soort data gebruikt.
-- Of de tab Benchmark Results in de browser goed leesbaar is (demostap 16): alleen de build en de unittests zijn gecontroleerd. Swagger UI (stappen 17–18) is ook nooit in een browser getest.
+- Swagger UI (demostappen 17–18) is nooit in een browser getest, alleen met curl.
+- Je antwoorden op de vragen bij Phase 12: je pitch uit het hoofd, wat je het belangrijkste vond om te leren, en wat je anders zou doen (§4 geeft een basis, maar het moeten jouw woorden zijn).

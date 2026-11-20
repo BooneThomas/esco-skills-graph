@@ -5,7 +5,7 @@ import type { Core, LayoutOptions, SingularElementArgument } from 'cytoscape';
  * Force-directed layout ('cose') with more room than Cytoscape's defaults.
  * Chosen by measuring the real neighbourhood of "Python (computer programming)" for
  * 1/2 hops x 30/50/100 nodes (BUILD_LOG): node pairs closer than 40 px went from
- * 62–216 (defaults) to 14–18 with these values.
+ * 62–216 (defaults) to 13–17 with these values.
  */
 export const LAYOUT_OPTIONS = {
   name: 'cose',

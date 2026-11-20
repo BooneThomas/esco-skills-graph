@@ -155,7 +155,7 @@
 - [x] Benchmark tab: winner highlight on the result cell (class `bench-result`) instead of column 6/7, which hit the PostgreSQL time in the A/B table — screenshot 06 to be retaken by the student
 - [x] Final README review (tested the commands; fixed: three tabs, Python required for the import, driver install step, ports, Windows `copy`, `psycopg2` for the benchmark, `ruff` missing from dev extras)
 - [x] Final linting pass (ruff backend + scripts, ESLint, Prettier, TypeScript)
-- [x] Final test pass (139 backend, 31 frontend; `pip install -e ".[dev]"` + tests in a clean venv)
+- [x] Final test pass (139 backend, 31 frontend at that moment; `pip install -e ".[dev]"` + tests in a clean venv). After the later Phase 11 changes: 141 backend, 42 frontend
 - [x] Review all docs (ADR references, links, numbers in the study guide, stale texts)
 - [x] Check git for secrets, data and large files (none; only local default passwords, documented)
 - [x] Clean clone from GitHub + following the README on the student's machine — done by the student, works
@@ -165,10 +165,12 @@
 - [x] Graph Explorer readability fix (student's request): edge and occupation labels on hover, long skill names cut with "…", roomier `cose` layout (measured); click, Back and limits unchanged
 - [x] nginx kept the API container's old IP after `docker compose up -d --build api` (502 until frontend restart) — fixed with option (a), student's choice: Docker DNS resolver in `nginx.conf`; reproduced before, proven after (BUILD_LOG)
 
-## Phase 12: Study Guide (one Dutch guide: `docs/STUDY_GUIDE.md`)
+## Phase 12: Study Guide (one Dutch guide: `docs/STUDY_GUIDE.md`) ✅
 - [x] Delete the unused `STUDY_GUIDE.en.md` / `STUDY_GUIDE.nl.md` templates (student's decision)
-- [ ] Keep `docs/STUDY_GUIDE.md` up to date after every phase
-- [ ] Extend (Cypher basics, Docker/CI explained, cheat sheet) and review for accuracy
+- [x] Keep `docs/STUDY_GUIDE.md` up to date after every phase (done per phase; final state checked in Phase 12)
+- [x] Review for accuracy against the repo: tests re-run (141 backend, 97% coverage; 42 frontend), demo numbers re-measured against the running API, numbers traced to BUILD_LOG / BENCHMARK.md / ADRs; 10 stale or wrong items fixed (BUILD_LOG)
+- [x] Extend: §9 Cypher basics with the project's own queries, §10 Docker and CI explained, §11 one-page cheat sheet, 6 extra interview questions in §4
+- [ ] Student: answer the Phase 12 questions in your own words (pitch from memory, a random question from §4, the most important lesson, what you would do differently, the link with TechWolf)
 
 ## Phase X (Optional): Extension — Embeddings
 - [ ] Research embedding options
